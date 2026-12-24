@@ -1,0 +1,23 @@
+<Solution>
+  <Folder Name="/Solution Items/">
+    <File Path="CHANGELOG.md" />
+    <File Path="Directory.Build.props" />
+    <File Path="LICENSE" />
+    <File Path="llms.txt" />
+    <File Path="README.md" />
+    <File Path="schemas/blitzpdf.xsd" />
+  </Folder>
+  <Folder Name="/src/">
+    <Project Path="src/BlitzPdf/BlitzPdf.csproj" />
+    <Project Path="src/BlitzPdf.SourceGenerator/BlitzPdf.SourceGenerator.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/BlitzPdf.Tests/BlitzPdf.Tests.csproj" />
+  </Folder>
+  <Folder Name="/benchmarks/">
+    <Project Path="benchmarks/BlitzPdf.Benchmarks/BlitzPdf.Benchmarks.csproj" />
+  </Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/BlitzPdf.DocsGen/BlitzPdf.DocsGen.csproj" />
+  </Folder>
+</Solution>

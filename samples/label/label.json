@@ -1,0 +1,15 @@
+{
+  "shipment": {
+    "tracking": "QP2026118000457",
+    "url": "https://blitzpdf.example/tracking/QP2026118000457",
+    "date": "2026-01-15",
+    "weight": 1.85,
+    "service": "Next-day delivery"
+  },
+  "sender": { "name": "Digital Workshop Ltd.", "lines": ["7 Riverside Avenue", "LS1 4AP Leeds"] },
+  "recipient": { "name": "Anna Kovač", "lines": ["12 King Street", "BS1 4RN Bristol", "United Kingdom"], "phone": "+44 20 7946 0123" },
+  "items": [
+    { "name": "Perfume 50 ml", "ean": "5901234123457", "qty": 1 },
+    { "name": "Face cream", "ean": "400638133393", "qty": 2 }
+  ]
+}

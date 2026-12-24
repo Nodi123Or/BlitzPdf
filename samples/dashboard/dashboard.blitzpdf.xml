@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Dashboard: charts and a table from the same data as the shops sample.
+  Data: a root with the list 'shops' (Name, Website, Category, Products, Note) from any source.
+  Variables: source (source file name), now (generation time).
+-->
+<document xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../schemas/blitzpdf.xsd"
+          title="Shop directory: dashboard" subject="Generated from {source}" creator="BlitzPdf.Samples"
+          creation-date="{now}" modified-date="{now}" culture="en-US" size="9" color="#212121">
+
+  <styles>
+    <color name="primary" value="#9C2A5C" />
+    <color name="primary-light" value="#F7E6EE" />
+    <color name="zebra" value="#FAF7F8" />
+    <color name="border" value="#E4D5DC" />
+    <color name="muted" value="#757575" />
+    <color name="link" value="#1976D2" />
+
+    <style name="muted" color="muted" />
+    <style name="kpi" background="primary-light" padding="6 8" />
+    <style name="cell" border-bottom="0.5 border" padding="4" />
+  </styles>
+
+  <let name="categories" value="group(shops, 'Category')" />
+  <let name="index" value="0" />
+
+  <page size="842 595" margin="28">
+
+    <header padding-bottom="10">
+      <row spacing="8">
+        <col width="40"><svg src="logo.svg" /></col>
+        <col width="*" align="left middle">
+          <text size="18" bold="true" color="primary">Shop directory</text>
+          <text size="8" style="muted">Dashboard · source: {source}</text>
+        </col>
+        <col width="96" style="kpi">
+          <text size="16" bold="true" color="primary" text-align="center">{count(shops)}</text>
+          <text style="muted" text-align="center">shops</text>
+        </col>
+        <col width="96" style="kpi">
+          <text size="16" bold="true" color="primary" text-align="center">{count(categories)}</text>
+          <text style="muted" text-align="center">categories</text>
+        </col>
+        <col width="96" style="kpi">
+          <text size="16" bold="true" color="primary" text-align="center">{max(categories, 'count')}</text>
+          <text style="muted" text-align="center">in the largest</text>
+        </col>
+      </row>
+      <line padding-top="8" thickness="1.5" color="primary" />
+    </header>
+
+    <content spacing="14">
+      <row spacing="20">
+        <col width="3*">
+          <chart type="bar" data="{categories}" argument="key" value="count" title="Shops per category"
+                 labels="true" palette="#9C2A5C" value-gridlines="false" height="250" />
+        </col>
+        <col width="2*">
+          <chart type="pie" data="{categories}" argument="key" value="count" title="Share of all shops"
+                 donut="0.5" labels="true" label-format="P0" legend="right" height="250"
+                 palette="#9C2A5C, #C2477D, #E07BA6, #F2B5CF, #6D1D40, #B0617F, #D9A0B8, #4A1430, #8C3A60, #F7D5E4, #5B2A86, #8F6BB3, #C3B1DB, #3B2060" />
+        </col>
+      </row>
+
+      <table columns="24, 2.2*, 2.4*, 2.4*, 4*">
+        <thead background="primary" padding="5 4" color="white" weight="semibold">
+          <td>#</td><td>Shop</td><td>Category</td><td>Website</td><td>Products</td>
+        </thead>
+        <foreach item="k" in="categories">
+          <foreach item="r" in="k" zebra="white zebra">
+            <set name="index" value="index + 1" />
+            <tr style="cell">
+              <td text-align="right" style="muted">{index}</td>
+              <td weight="semibold">{r.Name}</td>
+              <td color="primary">{r.Category}</td>
+              <td link="{url(r.Website)}" color="link" underline="true">{r.Website}</td>
+              <td>{r.Products}</td>
+            </tr>
+          </foreach>
+        </foreach>
+      </table>
+    </content>
+
+    <footer>
+      <row>
+        <col width="*" size="7.5" style="muted">Generated {now:yyyy-MM-dd HH:mm}</col>
+        <col width="*" align="right" size="7.5" style="muted">Page <page-number /> / <total-pages /></col>
+      </row>
+    </footer>
+  </page>
+</document>

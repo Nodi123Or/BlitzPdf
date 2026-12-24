@@ -1,0 +1,552 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  BlitzPdf template (*.blitzpdf.xml) - XSD for IntelliSense and validation in editors.
+  In a template: <document xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                           xsi:noNamespaceSchemaLocation="blitzpdf.xsd"> ... </document>
+  Attribute values may contain {...} expressions, so most types are xs:string.
+  Rules XSD cannot express (e.g. <else> immediately after <if>) are checked by BlitzPdf at load time.
+-->
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" elementFormDefault="unqualified">
+
+  <!-- ===== Attributes ===== -->
+
+  <xs:attributeGroup name="text">
+    <xs:attributeGroup ref="textWithoutSize" />
+    <xs:attribute name="size" type="xs:string" />
+  </xs:attributeGroup>
+
+  <!-- on <barcode>, 'color' is the bar color -->
+  <xs:attributeGroup name="textWithoutColor">
+    <xs:attribute name="style" type="xs:string" />
+    <xs:attribute name="font" type="xs:string" />
+    <xs:attribute name="size" type="xs:string" />
+    <xs:attribute name="weight" type="xs:string" />
+    <xs:attribute name="bold" type="xs:string" />
+    <xs:attribute name="italic" type="xs:string" />
+    <xs:attribute name="underline" type="xs:string" />
+    <xs:attribute name="strike" type="xs:string" />
+    <xs:attribute name="letter-spacing" type="xs:string" />
+    <xs:attribute name="line-height" type="xs:string" />
+  </xs:attributeGroup>
+
+  <!-- on <page>, 'size' is the page size -->
+  <xs:attributeGroup name="textWithoutSize">
+    <xs:attribute name="style" type="xs:string" />
+    <xs:attribute name="font" type="xs:string" />
+    <xs:attribute name="weight" type="xs:string" />
+    <xs:attribute name="bold" type="xs:string" />
+    <xs:attribute name="italic" type="xs:string" />
+    <xs:attribute name="underline" type="xs:string" />
+    <xs:attribute name="strike" type="xs:string" />
+    <xs:attribute name="color" type="xs:string" />
+    <xs:attribute name="letter-spacing" type="xs:string" />
+    <xs:attribute name="line-height" type="xs:string" />
+  </xs:attributeGroup>
+
+  <xs:attributeGroup name="margin">
+    <xs:attribute name="margin" type="xs:string" />
+    <xs:attribute name="margin-top" type="xs:string" />
+    <xs:attribute name="margin-right" type="xs:string" />
+    <xs:attribute name="margin-bottom" type="xs:string" />
+    <xs:attribute name="margin-left" type="xs:string" />
+    <xs:attribute name="margin-vertical" type="xs:string" />
+    <xs:attribute name="margin-horizontal" type="xs:string" />
+  </xs:attributeGroup>
+
+  <xs:attributeGroup name="boxOnly">
+    <xs:attributeGroup ref="margin" />
+    <xs:attribute name="padding" type="xs:string" />
+    <xs:attribute name="padding-top" type="xs:string" />
+    <xs:attribute name="padding-right" type="xs:string" />
+    <xs:attribute name="padding-bottom" type="xs:string" />
+    <xs:attribute name="padding-left" type="xs:string" />
+    <xs:attribute name="padding-vertical" type="xs:string" />
+    <xs:attribute name="padding-horizontal" type="xs:string" />
+    <xs:attribute name="background" type="xs:string" />
+    <xs:attribute name="border" type="xs:string" />
+    <xs:attribute name="border-top" type="xs:string" />
+    <xs:attribute name="border-right" type="xs:string" />
+    <xs:attribute name="border-bottom" type="xs:string" />
+    <xs:attribute name="border-left" type="xs:string" />
+    <xs:attribute name="border-color" type="xs:string" />
+    <xs:attribute name="align" type="xs:string" />
+    <xs:attribute name="min-width" type="xs:string" />
+    <xs:attribute name="max-width" type="xs:string" />
+    <xs:attribute name="height" type="xs:string" />
+    <xs:attribute name="min-height" type="xs:string" />
+    <xs:attribute name="max-height" type="xs:string" />
+    <xs:attribute name="link" type="xs:string" />
+    <xs:attribute name="keep-together" type="xs:string" />
+    <xs:attribute name="bookmark" type="xs:string" />
+    <xs:attribute name="bookmark-level" type="xs:string" />
+  </xs:attributeGroup>
+
+  <!-- box + text + fixed width (all content elements except <col>, where width is the column spec) -->
+  <xs:attributeGroup name="box">
+    <xs:attributeGroup ref="boxOnly" />
+    <xs:attributeGroup ref="text" />
+    <xs:attribute name="width" type="xs:string" />
+  </xs:attributeGroup>
+
+  <xs:attributeGroup name="slot">
+    <xs:attributeGroup ref="box" />
+    <xs:attribute name="spacing" type="xs:string" />
+    <xs:attribute name="text-align" type="textAlign" />
+  </xs:attributeGroup>
+
+  <xs:simpleType name="textAlign">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="left" />
+      <xs:enumeration value="center" />
+      <xs:enumeration value="right" />
+      <xs:enumeration value="justify" />
+    </xs:restriction>
+  </xs:simpleType>
+
+  <!-- ===== Control flow (per context) ===== -->
+
+  <xs:complexType name="let">
+    <xs:attribute name="name" type="xs:string" use="required" />
+    <xs:attribute name="value" type="xs:string" use="required" />
+  </xs:complexType>
+
+  <xs:attributeGroup name="foreach">
+    <xs:attribute name="item" type="xs:string" use="required" />
+    <xs:attribute name="in" type="xs:string" use="required" />
+    <xs:attribute name="index" type="xs:string" />
+    <xs:attribute name="zebra" type="xs:string" />
+  </xs:attributeGroup>
+
+  <xs:complexType name="flowForeach" mixed="true">
+    <xs:group ref="flow" minOccurs="0" maxOccurs="unbounded" />
+    <xs:attributeGroup ref="foreach" />
+  </xs:complexType>
+  <xs:complexType name="flowIf" mixed="true">
+    <xs:group ref="flow" minOccurs="0" maxOccurs="unbounded" />
+    <xs:attribute name="test" type="xs:string" use="required" />
+  </xs:complexType>
+  <xs:complexType name="flowElse" mixed="true">
+    <xs:group ref="flow" minOccurs="0" maxOccurs="unbounded" />
+  </xs:complexType>
+
+  <xs:complexType name="rowForeach">
+    <xs:group ref="rowItems" minOccurs="0" maxOccurs="unbounded" />
+    <xs:attributeGroup ref="foreach" />
+  </xs:complexType>
+  <xs:complexType name="rowIf">
+    <xs:group ref="rowItems" minOccurs="0" maxOccurs="unbounded" />
+    <xs:attribute name="test" type="xs:string" use="required" />
+  </xs:complexType>
+  <xs:complexType name="rowElse">
+    <xs:group ref="rowItems" minOccurs="0" maxOccurs="unbounded" />
+  </xs:complexType>
+
+  <xs:complexType name="tableForeach">
+    <xs:group ref="tableItems" minOccurs="0" maxOccurs="unbounded" />
+    <xs:attributeGroup ref="foreach" />
+  </xs:complexType>
+  <xs:complexType name="tableIf">
+    <xs:group ref="tableItems" minOccurs="0" maxOccurs="unbounded" />
+    <xs:attribute name="test" type="xs:string" use="required" />
+  </xs:complexType>
+  <xs:complexType name="tableElse">
+    <xs:group ref="tableItems" minOccurs="0" maxOccurs="unbounded" />
+  </xs:complexType>
+
+  <xs:complexType name="documentForeach">
+    <xs:group ref="documentItems" minOccurs="0" maxOccurs="unbounded" />
+    <xs:attributeGroup ref="foreach" />
+  </xs:complexType>
+  <xs:complexType name="documentIf">
+    <xs:group ref="documentItems" minOccurs="0" maxOccurs="unbounded" />
+    <xs:attribute name="test" type="xs:string" use="required" />
+  </xs:complexType>
+  <xs:complexType name="documentElse">
+    <xs:group ref="documentItems" minOccurs="0" maxOccurs="unbounded" />
+  </xs:complexType>
+
+  <!-- ===== Content ===== -->
+
+  <!-- Elements and inline content (a slot holds either text with spans or elements, not both). -->
+  <xs:group name="flow">
+    <xs:choice>
+      <xs:element name="text" type="text" />
+      <xs:element name="box" type="slot" />
+      <xs:element name="image" type="image" />
+      <xs:element name="svg" type="image" />
+      <xs:element name="qr" type="qr" />
+      <xs:element name="barcode" type="barcode" />
+      <xs:element name="chart" type="chart" />
+      <xs:element name="sparkline" type="sparkline" />
+      <xs:element name="column" type="column" />
+      <xs:element name="stack" type="column" />
+      <xs:element name="row" type="row" />
+      <xs:element name="table" type="table" />
+      <xs:element name="grid" type="grid" />
+      <xs:element name="line" type="line" />
+      <xs:element name="page-break"><xs:complexType /></xs:element>
+      <xs:element name="empty"><xs:complexType><xs:attributeGroup ref="box" /></xs:complexType></xs:element>
+      <xs:element name="use" type="use" />
+      <xs:element name="span" type="span" />
+      <xs:element name="br"><xs:complexType /></xs:element>
+      <xs:element name="page-number" type="counter" />
+      <xs:element name="total-pages" type="counter" />
+      <xs:element name="foreach" type="flowForeach" />
+      <xs:element name="if" type="flowIf" />
+      <xs:element name="else" type="flowElse" />
+      <xs:element name="let" type="let" />
+      <xs:element name="set" type="let" />
+    </xs:choice>
+  </xs:group>
+
+  <xs:complexType name="slot" mixed="true">
+    <xs:group ref="flow" minOccurs="0" maxOccurs="unbounded" />
+    <xs:attributeGroup ref="slot" />
+  </xs:complexType>
+
+  <xs:complexType name="text" mixed="true">
+    <xs:group ref="flow" minOccurs="0" maxOccurs="unbounded" />
+    <xs:attributeGroup ref="box" />
+    <xs:attribute name="text-align" type="textAlign" />
+  </xs:complexType>
+
+  <xs:complexType name="span" mixed="true">
+    <xs:attributeGroup ref="text" />
+  </xs:complexType>
+
+  <xs:complexType name="counter">
+    <xs:attributeGroup ref="text" />
+  </xs:complexType>
+
+  <xs:complexType name="image">
+    <xs:attributeGroup ref="box" />
+    <xs:attribute name="src" type="xs:string" use="required" />
+    <xs:attribute name="fit">
+      <xs:simpleType>
+        <xs:restriction base="xs:string">
+          <xs:enumeration value="width" />
+          <xs:enumeration value="height" />
+          <xs:enumeration value="area" />
+          <xs:enumeration value="stretch" />
+        </xs:restriction>
+      </xs:simpleType>
+    </xs:attribute>
+  </xs:complexType>
+
+  <xs:complexType name="qr">
+    <xs:attributeGroup ref="boxOnly" />
+    <xs:attribute name="width" type="xs:string" />
+    <xs:attribute name="value" type="xs:string" use="required" />
+    <xs:attribute name="color" type="xs:string" />
+    <xs:attribute name="error-correction">
+      <xs:simpleType>
+        <xs:restriction base="xs:string">
+          <xs:enumeration value="L" />
+          <xs:enumeration value="M" />
+          <xs:enumeration value="Q" />
+          <xs:enumeration value="H" />
+        </xs:restriction>
+      </xs:simpleType>
+    </xs:attribute>
+  </xs:complexType>
+
+  <xs:complexType name="barcode">
+    <xs:attributeGroup ref="boxOnly" />
+    <xs:attributeGroup ref="textWithoutColor" />
+    <xs:attribute name="width" type="xs:string" />
+    <xs:attribute name="value" type="xs:string" use="required" />
+    <xs:attribute name="color" type="xs:string" />
+    <xs:attribute name="show-text" type="xs:boolean" />
+    <xs:attribute name="type" use="required">
+      <xs:simpleType>
+        <xs:restriction base="xs:string">
+          <xs:enumeration value="code128" />
+          <xs:enumeration value="ean13" />
+        </xs:restriction>
+      </xs:simpleType>
+    </xs:attribute>
+  </xs:complexType>
+
+  <xs:simpleType name="chartSeriesType">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="column" />
+      <xs:enumeration value="bar" />
+      <xs:enumeration value="line" />
+      <xs:enumeration value="area" />
+      <xs:enumeration value="pie" />
+      <xs:enumeration value="scatter" />
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:attributeGroup name="chartSeriesLook">
+    <xs:attribute name="dash" type="xs:boolean" />
+    <xs:attribute name="markers" type="xs:boolean" />
+    <xs:attribute name="line-width" type="xs:string" />
+    <xs:attribute name="labels" type="xs:boolean" />
+    <xs:attribute name="label-format" type="xs:string" />
+    <xs:attribute name="donut" type="xs:string" />
+    <xs:attribute name="series-by" type="xs:string" />
+    <xs:attribute name="name" type="xs:string" />
+  </xs:attributeGroup>
+
+  <xs:complexType name="chart">
+    <xs:sequence>
+      <xs:element name="series" type="chartSeries" minOccurs="0" maxOccurs="unbounded" />
+    </xs:sequence>
+    <xs:attributeGroup ref="box" />
+    <xs:attribute name="title" type="xs:string" />
+    <xs:attribute name="legend">
+      <xs:simpleType>
+        <xs:restriction base="xs:string">
+          <xs:enumeration value="auto" />
+          <xs:enumeration value="top" />
+          <xs:enumeration value="bottom" />
+          <xs:enumeration value="right" />
+          <xs:enumeration value="none" />
+        </xs:restriction>
+      </xs:simpleType>
+    </xs:attribute>
+    <xs:attribute name="stacking">
+      <xs:simpleType>
+        <xs:restriction base="xs:string">
+          <xs:enumeration value="none" />
+          <xs:enumeration value="stacked" />
+          <xs:enumeration value="percent" />
+        </xs:restriction>
+      </xs:simpleType>
+    </xs:attribute>
+    <xs:attribute name="aspect-ratio" type="xs:string" />
+    <xs:attribute name="palette" type="xs:string" />
+    <xs:attribute name="value-title" type="xs:string" />
+    <xs:attribute name="value-format" type="xs:string" />
+    <xs:attribute name="value-min" type="xs:string" />
+    <xs:attribute name="value-max" type="xs:string" />
+    <xs:attribute name="value-gridlines" type="xs:boolean" />
+    <xs:attribute name="argument-title" type="xs:string" />
+    <xs:attribute name="argument-min" type="xs:string" />
+    <xs:attribute name="argument-max" type="xs:string" />
+    <xs:attribute name="argument-gridlines" type="xs:boolean" />
+    <!-- One series on the chart itself; data, argument and argument-format are also the defaults of <series>. -->
+    <xs:attribute name="type" type="chartSeriesType" />
+    <xs:attribute name="data" type="xs:string" />
+    <xs:attribute name="argument" type="xs:string" />
+    <xs:attribute name="argument-format" type="xs:string" />
+    <xs:attribute name="value" type="xs:string" />
+    <xs:attributeGroup ref="chartSeriesLook" />
+  </xs:complexType>
+
+  <xs:complexType name="sparkline">
+    <xs:attributeGroup ref="boxOnly" />
+    <xs:attributeGroup ref="textWithoutColor" />
+    <xs:attribute name="width" type="xs:string" />
+    <!-- A list from the data ("{shop.Sales}") or numbers ("3, 5, 2"); with 'value', a field of each list item. -->
+    <xs:attribute name="values" type="xs:string" use="required" />
+    <xs:attribute name="value" type="xs:string" />
+    <xs:attribute name="type">
+      <xs:simpleType>
+        <xs:restriction base="xs:string">
+          <xs:enumeration value="line" />
+          <xs:enumeration value="area" />
+          <xs:enumeration value="column" />
+          <xs:enumeration value="winloss" />
+        </xs:restriction>
+      </xs:simpleType>
+    </xs:attribute>
+    <xs:attribute name="color" type="xs:string" />
+    <xs:attribute name="negative-color" type="xs:string" />
+    <!-- Comma-separated: high, low, first, last, negative, all, none. -->
+    <xs:attribute name="highlight" type="xs:string" />
+    <xs:attribute name="highlight-color" type="xs:string" />
+    <xs:attribute name="line-width" type="xs:string" />
+    <xs:attribute name="min" type="xs:string" />
+    <xs:attribute name="max" type="xs:string" />
+    <xs:attribute name="reference" type="xs:string" />
+  </xs:complexType>
+
+  <xs:complexType name="chartSeries">
+    <xs:attribute name="type" type="chartSeriesType" use="required" />
+    <xs:attribute name="data" type="xs:string" />
+    <xs:attribute name="argument" type="xs:string" />
+    <xs:attribute name="argument-format" type="xs:string" />
+    <xs:attribute name="value" type="xs:string" use="required" />
+    <xs:attribute name="color" type="xs:string" />
+    <xs:attributeGroup ref="chartSeriesLook" />
+  </xs:complexType>
+
+  <xs:complexType name="column">
+    <xs:group ref="flow" minOccurs="0" maxOccurs="unbounded" />
+    <xs:attributeGroup ref="box" />
+    <xs:attribute name="spacing" type="xs:string" />
+  </xs:complexType>
+
+  <xs:group name="rowItems">
+    <xs:choice>
+      <xs:element name="col" type="col" />
+      <xs:element name="foreach" type="rowForeach" />
+      <xs:element name="if" type="rowIf" />
+      <xs:element name="else" type="rowElse" />
+      <xs:element name="let" type="let" />
+      <xs:element name="set" type="let" />
+    </xs:choice>
+  </xs:group>
+
+  <xs:complexType name="row">
+    <xs:group ref="rowItems" minOccurs="0" maxOccurs="unbounded" />
+    <xs:attributeGroup ref="box" />
+    <xs:attribute name="spacing" type="xs:string" />
+  </xs:complexType>
+
+  <xs:complexType name="col" mixed="true">
+    <xs:group ref="flow" minOccurs="0" maxOccurs="unbounded" />
+    <xs:attributeGroup ref="boxOnly" />
+    <xs:attributeGroup ref="text" />
+    <xs:attribute name="width" type="xs:string">
+      <xs:annotation><xs:documentation>"120" (pt), "*" / "2.5*" (relative) or "auto".</xs:documentation></xs:annotation>
+    </xs:attribute>
+    <xs:attribute name="spacing" type="xs:string" />
+    <xs:attribute name="text-align" type="textAlign" />
+  </xs:complexType>
+
+  <xs:group name="tableItems">
+    <xs:choice>
+      <xs:element name="thead" type="cellGroup" />
+      <xs:element name="tr" type="cellGroup" />
+      <xs:element name="td" type="cell" />
+      <xs:element name="foreach" type="tableForeach" />
+      <xs:element name="if" type="tableIf" />
+      <xs:element name="else" type="tableElse" />
+      <xs:element name="let" type="let" />
+      <xs:element name="set" type="let" />
+    </xs:choice>
+  </xs:group>
+
+  <xs:complexType name="table">
+    <xs:group ref="tableItems" minOccurs="0" maxOccurs="unbounded" />
+    <xs:attributeGroup ref="box" />
+    <xs:attribute name="columns" type="xs:string" use="required" />
+  </xs:complexType>
+
+  <!-- <tr>/<thead>: attributes are defaults for their cells -->
+  <xs:complexType name="cellGroup">
+    <xs:group ref="tableItems" minOccurs="0" maxOccurs="unbounded" />
+    <xs:attributeGroup ref="box" />
+  </xs:complexType>
+
+  <xs:complexType name="cell" mixed="true">
+    <xs:group ref="flow" minOccurs="0" maxOccurs="unbounded" />
+    <xs:attributeGroup ref="slot" />
+    <xs:attribute name="colspan" type="xs:positiveInteger" />
+  </xs:complexType>
+
+  <xs:complexType name="grid">
+    <xs:group ref="flow" minOccurs="0" maxOccurs="unbounded" />
+    <xs:attributeGroup ref="box" />
+    <xs:attribute name="columns" type="xs:positiveInteger" use="required" />
+  </xs:complexType>
+
+  <xs:complexType name="line">
+    <xs:attributeGroup ref="boxOnly" />
+    <xs:attribute name="width" type="xs:string" />
+    <xs:attribute name="thickness" type="xs:string" />
+    <xs:attribute name="color" type="xs:string" />
+    <xs:attribute name="direction">
+      <xs:simpleType>
+        <xs:restriction base="xs:string">
+          <xs:enumeration value="horizontal" />
+          <xs:enumeration value="vertical" />
+        </xs:restriction>
+      </xs:simpleType>
+    </xs:attribute>
+  </xs:complexType>
+
+  <xs:complexType name="use">
+    <xs:attribute name="component" type="xs:string" use="required" />
+    <xs:attributeGroup ref="box" />
+    <!-- component parameters are arbitrary attributes -->
+    <xs:anyAttribute processContents="skip" />
+  </xs:complexType>
+
+  <!-- ===== Document ===== -->
+
+  <xs:group name="documentItems">
+    <xs:choice>
+      <xs:element name="styles" type="styles" />
+      <xs:element name="component" type="component" />
+      <xs:element name="page" type="page" />
+      <xs:element name="foreach" type="documentForeach" />
+      <xs:element name="if" type="documentIf" />
+      <xs:element name="else" type="documentElse" />
+      <xs:element name="let" type="let" />
+      <xs:element name="set" type="let" />
+    </xs:choice>
+  </xs:group>
+
+  <xs:element name="document">
+    <xs:complexType>
+      <xs:group ref="documentItems" minOccurs="0" maxOccurs="unbounded" />
+      <xs:attributeGroup ref="text" />
+      <xs:attribute name="title" type="xs:string" />
+      <xs:attribute name="author" type="xs:string" />
+      <xs:attribute name="subject" type="xs:string" />
+      <xs:attribute name="keywords" type="xs:string" />
+      <xs:attribute name="creator" type="xs:string" />
+      <xs:attribute name="producer" type="xs:string" />
+      <xs:attribute name="creation-date" type="xs:string" />
+      <xs:attribute name="modified-date" type="xs:string" />
+      <xs:attribute name="culture" type="xs:string" />
+    </xs:complexType>
+  </xs:element>
+
+  <xs:complexType name="styles">
+    <xs:choice minOccurs="0" maxOccurs="unbounded">
+      <xs:element name="color">
+        <xs:complexType>
+          <xs:attribute name="name" type="xs:string" use="required" />
+          <xs:attribute name="value" type="xs:string" use="required" />
+        </xs:complexType>
+      </xs:element>
+      <xs:element name="style">
+        <xs:complexType>
+          <xs:attribute name="name" type="xs:string" use="required" />
+          <xs:attributeGroup ref="slot" />
+          <xs:attribute name="colspan" type="xs:positiveInteger" />
+        </xs:complexType>
+      </xs:element>
+      <xs:element name="font">
+        <xs:complexType>
+          <xs:attribute name="src" type="xs:string" use="required" />
+          <xs:attribute name="family" type="xs:string" />
+        </xs:complexType>
+      </xs:element>
+    </xs:choice>
+  </xs:complexType>
+
+  <xs:complexType name="component" mixed="true">
+    <xs:group ref="flow" minOccurs="0" maxOccurs="unbounded" />
+    <xs:attribute name="name" type="xs:string" use="required" />
+    <xs:attribute name="params" type="xs:string" />
+    <xs:attribute name="spacing" type="xs:string" />
+    <xs:attribute name="text-align" type="textAlign" />
+  </xs:complexType>
+
+  <xs:complexType name="page">
+    <xs:all>
+      <xs:element name="header" type="slot" minOccurs="0" />
+      <xs:element name="content" type="slot" minOccurs="0" />
+      <xs:element name="footer" type="slot" minOccurs="0" />
+    </xs:all>
+    <xs:attributeGroup ref="textWithoutSize" />
+    <xs:attributeGroup ref="margin" />
+    <xs:attribute name="size" type="xs:string" />
+    <xs:attribute name="orientation">
+      <xs:simpleType>
+        <xs:restriction base="xs:string">
+          <xs:enumeration value="portrait" />
+          <xs:enumeration value="landscape" />
+        </xs:restriction>
+      </xs:simpleType>
+    </xs:attribute>
+    <xs:attribute name="background" type="xs:string" />
+  </xs:complexType>
+
+</xs:schema>

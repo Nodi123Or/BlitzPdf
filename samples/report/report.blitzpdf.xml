@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Report: same design as tests/BlitzPdf.Tests/Samples/ReportDocument.cs (C# API), with bookmarks.
+  Data: { report } (Title, Subtitle, Author, Date, Sections[Title, Subsections[Title, Paragraphs[Text], Bullets]]).
+  Variables: figure (image).
+-->
+<document xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../schemas/blitzpdf.xsd"
+          title="{report.Title}" author="{report.Author}" creator="BlitzPdf.Samples"
+          creation-date="{report.Date}" modified-date="{report.Date}" size="10.5" color="#1E1E1E">
+
+  <styles>
+    <color name="primary" value="#2E5E4E" />
+    <color name="muted" value="#707070" />
+  </styles>
+
+  <page size="595 842" margin="50">
+
+    <header padding-bottom="14">
+      <text align="right" size="8" color="muted">{report.Title}</text>
+      <line padding-top="3" thickness="0.5" color="muted" />
+    </header>
+
+    <content spacing="8">
+      <text size="24" bold="true" color="primary">{report.Title}</text>
+      <text size="13" color="muted">{report.Subtitle}</text>
+      <text padding-bottom="10" size="9" color="muted">{report.Author} · {report.Date:yyyy-MM-dd}</text>
+
+      <foreach item="section" in="report.Sections">
+        <text padding-top="10" bookmark="{section.Title}" size="16" weight="semibold" color="primary">{section.Title}</text>
+
+        <foreach item="sub" in="section.Subsections">
+          <text padding-top="4" bookmark="{sub.Title}" bookmark-level="1" size="12" bold="true">{sub.Title}</text>
+          <foreach item="p" in="sub.Paragraphs">
+            <text text-align="justify">{p.Text}</text>
+          </foreach>
+          <foreach item="bullet" in="sub.Bullets">
+            <row padding-left="10">
+              <col width="12" color="primary">•</col>
+              <col width="*">{bullet}</col>
+            </row>
+          </foreach>
+        </foreach>
+
+        <!-- image centered between two empty columns -->
+        <row>
+          <col width="*" />
+          <col width="180">
+            <image src="{figure}" />
+            <text padding-top="4" align="center" size="8" italic="true" color="muted">Figure {$number}: {section.Title}</text>
+          </col>
+          <col width="*" />
+        </row>
+      </foreach>
+    </content>
+
+    <footer align="center" size="8" color="muted"><page-number /> / <total-pages /></footer>
+  </page>
+</document>

@@ -1,0 +1,64 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    BlitzPdf: the single NuGet package. Fully managed, no NuGet dependencies (BCL only),
+    compatible with trimming and Native AOT.
+  -->
+  <PropertyGroup>
+    <OutputType>Library</OutputType>
+    <RootNamespace>BlitzPdf</RootNamespace>
+    <IsAotCompatible>true</IsAotCompatible>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591;CS1573</NoWarn>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+
+  <!-- NuGet metadata -->
+  <PropertyGroup>
+    <PackageId>BlitzPdf</PackageId>
+    <Version>0.1.0-alpha</Version>
+    <Authors>BlitzPdf contributors</Authors>
+    <Copyright>Copyright (c) 2026 BlitzPdf contributors</Copyright>
+    <Title>BlitzPdf</Title>
+    <Description>Fast, fully managed PDF generation for .NET: fluent C# API or XML templates, tables that flow over pages, charts, images, SVG, QR codes and barcodes. No native libraries, no NuGet dependencies, Native AOT compatible.</Description>
+    <PackageTags>pdf;pdf-generation;pdf-generator;report;reporting;invoice;document;chart;barcode;qrcode;template;aot</PackageTags>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageIcon>icon.png</PackageIcon>
+    <PackageReleaseNotes>See CHANGELOG.md in the package.</PackageReleaseNotes>
+    <PackageOutputPath>..\..\artifacts</PackageOutputPath>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+    <EnablePackageValidation>true</EnablePackageValidation>
+    <EmbedUntrackedSources>true</EmbedUntrackedSources>
+    <!-- After the repository is published: add RepositoryUrl, PackageProjectUrl and PublishRepositoryUrl (SourceLink is part of the SDK). -->
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- PACKAGE.md is the page on nuget.org: relative links and pictures of the repository README do not work there. -->
+    <None Include="PACKAGE.md" Pack="true" PackagePath="\README.md" />
+    <None Include="..\..\CHANGELOG.md;..\..\LICENSE;..\..\llms.txt;..\..\assets\icon.png" Pack="true" PackagePath="\" />
+    <None Include="..\..\fonts\OFL.txt" Pack="true" PackagePath="\fonts\" />
+    <None Include="..\..\schemas\blitzpdf.xsd" Pack="true" PackagePath="\schemas\" />
+    <!-- The documentation of exactly this version, for people and coding assistants that look into the restored package. -->
+    <None Include="..\..\docs\*.md" Pack="true" PackagePath="\docs\" />
+  </ItemGroup>
+
+  <!-- Embedded default font (Lato 2.015, SIL OFL 1.1) -->
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\fonts\Lato-*.ttf" LogicalName="BlitzPdf.Fonts.%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <!-- The source generator for [PdfModel] ships in the same package (analyzers/dotnet/cs), not as a runtime dependency. -->
+  <ItemGroup>
+    <ProjectReference Include="..\BlitzPdf.SourceGenerator\BlitzPdf.SourceGenerator.csproj" ReferenceOutputAssembly="false" PrivateAssets="all" />
+    <None Include="..\BlitzPdf.SourceGenerator\bin\$(Configuration)\netstandard2.0\BlitzPdf.SourceGenerator.dll"
+          Pack="true" PackagePath="analyzers/dotnet/cs" Visible="false" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="BlitzPdf.Tests" />
+  </ItemGroup>
+
+</Project>

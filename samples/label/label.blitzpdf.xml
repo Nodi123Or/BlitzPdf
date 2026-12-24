@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Shipping label 100 × 150 mm: Code 128 (tracking number), QR (tracking link) and EAN-13 (items).
+  Data: label.json in this folder.
+-->
+<document xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../schemas/blitzpdf.xsd"
+          title="Label {shipment.tracking}" creator="BlitzPdf.Samples" size="9" color="#111111">
+
+  <styles>
+    <color name="muted" value="#666666" />
+    <style name="label" size="6.5" weight="bold" color="muted" letter-spacing="0.08" />
+  </styles>
+
+  <page size="283.46 425.2" margin="14">
+    <header padding-bottom="8" border-bottom="1.5 black">
+      <row>
+        <col width="*">
+          <text size="15" bold="true">{upper(shipment.service)}</text>
+          <text style="label">{shipment.date:yyyy-MM-dd} · {shipment.weight:0.00} kg</text>
+        </col>
+        <col width="auto" align="right middle" size="20" bold="true">BA</col>
+      </row>
+    </header>
+
+    <content spacing="8">
+      <text style="label" padding-top="6">SENDER</text>
+      <text size="8">{sender.name}, {join(sender.lines, ', ')}</text>
+
+      <box border="1 black" padding="8">
+        <column spacing="1">
+          <text style="label">RECIPIENT</text>
+          <text size="13" bold="true">{recipient.name}</text>
+          <foreach item="line" in="recipient.lines"><text size="11">{line}</text></foreach>
+          <text size="8" color="muted">Phone {recipient.phone}</text>
+        </column>
+      </box>
+
+      <barcode type="code128" value="{shipment.tracking}" height="62" show-text="true" size="8" letter-spacing="0.2" />
+
+      <row spacing="10">
+        <col width="86"><qr value="{shipment.url}" error-correction="Q" /></col>
+        <col width="*">
+          <text style="label" padding-bottom="3">CONTENTS</text>
+          <foreach item="item" in="items">
+            <row padding-bottom="4">
+              <col width="*" size="7.5">{item.qty} × {item.name}</col>
+              <col width="70"><barcode type="ean13" value="{item.ean}" height="22" /></col>
+            </row>
+          </foreach>
+        </col>
+      </row>
+    </content>
+
+    <footer size="6.5" color="muted" align="center">Scan the QR code to track your shipment</footer>
+  </page>
+</document>

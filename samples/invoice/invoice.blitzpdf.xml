@@ -1,0 +1,111 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Invoice: same design as tests/BlitzPdf.Tests/Samples/InvoiceDocument.cs (C# API).
+  Data: { invoice } (Number, IssueDate, DueDate, Seller, Buyer, Items, VatRate, Subtotal, Vat, Total, Note).
+  Variables: logo (image), now (document date).
+  No culture attribute: numbers and dates are formatted with the invariant culture (1,234.56; 2026-01-15).
+-->
+<document xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../schemas/blitzpdf.xsd"
+          title="Invoice {invoice.Number}" creator="BlitzPdf.Samples" creation-date="{now}" modified-date="{now}"
+          size="9.5" color="#222222">
+
+  <styles>
+    <color name="primary" value="#1F4E79" />
+    <color name="light" value="#EEF3F8" />
+    <color name="zebra" value="#F7F9FB" />
+    <color name="line" value="#D5DEE8" />
+    <color name="muted" value="#6B7785" />
+
+    <style name="muted" color="muted" />
+    <style name="th" background="primary" padding="6 4" color="white" weight="semibold" />
+    <style name="cell" border-bottom="0.5 line" padding="5 4" />
+  </styles>
+
+  <!-- address block: a reusable part of the document -->
+  <component name="address" params="title party">
+    <column background="light" padding="10" spacing="2">
+      <text size="7.5" weight="semibold" color="muted" letter-spacing="0.08">{title}</text>
+      <text size="10.5" weight="semibold">{party.Name}</text>
+      <foreach item="line" in="party.AddressLines">
+        <text>{line}</text>
+      </foreach>
+      <text style="muted">Tax ID: {party.TaxId}</text>
+    </column>
+  </component>
+
+  <page size="595 842" margin="40">
+
+    <header padding-bottom="18">
+      <row>
+        <col width="48"><image src="{logo}" /></col>
+        <col width="12" />
+        <col width="*">
+          <text size="14" bold="true" color="primary">{invoice.Seller.Name}</text>
+          <text size="8" style="muted">{join(invoice.Seller.AddressLines, ', ')}</text>
+          <text size="8" style="muted">ID: {invoice.Seller.TaxId}</text>
+        </col>
+        <col width="170" align="right">
+          <text align="right" size="20" bold="true" color="primary">INVOICE</text>
+          <text align="right" weight="semibold">No.: {invoice.Number}</text>
+          <text align="right" style="muted">Date: {invoice.IssueDate:yyyy-MM-dd}</text>
+          <text align="right" style="muted">Due: {invoice.DueDate:yyyy-MM-dd}</text>
+        </col>
+      </row>
+    </header>
+
+    <content spacing="16">
+      <row spacing="20">
+        <col width="*"><use component="address" title="SELLER" party="{invoice.Seller}" /></col>
+        <col width="*"><use component="address" title="BUYER" party="{invoice.Buyer}" /></col>
+      </row>
+
+      <table columns="24, 5*, 1.2*, *, 1.5*, 1.5*">
+        <thead style="th">
+          <td>#</td>
+          <td>Description</td>
+          <td align="right">Qty</td>
+          <td>Unit</td>
+          <td align="right">Price</td>
+          <td align="right">Amount</td>
+        </thead>
+        <foreach item="item" in="invoice.Items" zebra="white zebra">
+          <tr style="cell">
+            <td style="muted">{$number}</td>
+            <td>{item.Description}</td>
+            <td align="right">{item.Quantity:0.##}</td>
+            <td style="muted">{item.Unit}</td>
+            <td align="right">{item.UnitPrice:N2}</td>
+            <td align="right" weight="semibold">{item.Total:N2}</td>
+          </tr>
+        </foreach>
+      </table>
+
+      <row>
+        <col width="*" />
+        <col width="220">
+          <row padding-vertical="2">
+            <col width="*" style="muted">Subtotal</col>
+            <col width="auto">{invoice.Subtotal:N2}</col>
+          </row>
+          <row padding-vertical="2">
+            <col width="*" style="muted">VAT {invoice.VatRate * 100:0}%</col>
+            <col width="auto">{invoice.Vat:N2}</col>
+          </row>
+          <row margin-top="4" border-top="1 primary" padding-top="4">
+            <col width="*" size="11" bold="true" color="primary">TOTAL (KM)</col>
+            <col width="auto" size="11" bold="true" color="primary">{invoice.Total:N2}</col>
+          </row>
+        </col>
+      </row>
+
+      <text background="light" padding="10" size="8.5" style="muted">{invoice.Note}</text>
+    </content>
+
+    <footer border-top="0.5 line" padding-top="6">
+      <row>
+        <col width="*" size="8" style="muted">Thank you for your business!</col>
+        <col width="*" align="right" size="8" style="muted">Page <page-number /> / <total-pages /></col>
+      </row>
+    </footer>
+  </page>
+</document>

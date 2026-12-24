@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Shops: same design as tests/BlitzPdf.Tests/Samples/ShopsDocument.cs (C# API).
+  Data: a root with the list 'shops' (Name, Website, Category, Products, Note) from any source.
+  Variables: source (source file name), now (generation time), generator.
+-->
+<document xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="../../schemas/blitzpdf.xsd"
+          title="Shop directory" subject="Generated from {source}" creator="BlitzPdf.Samples"
+          creation-date="{now}" modified-date="{now}" size="9" color="#212121">
+
+  <styles>
+    <color name="primary" value="#9C2A5C" />
+    <color name="primary-light" value="#F7E6EE" />
+    <color name="zebra" value="#FAF7F8" />
+    <color name="border" value="#E4D5DC" />
+    <color name="muted" value="#757575" />
+    <color name="note" value="#616161" />
+    <color name="link" value="#1976D2" />
+
+    <style name="muted" color="muted" />
+    <style name="cell" border-bottom="0.5 border" padding="4" />
+  </styles>
+
+  <let name="categories" value="group(shops, 'Category')" />
+  <let name="index" value="0" />
+
+  <page size="842 595" margin="28">
+
+    <header padding-bottom="10">
+      <row>
+        <col width="*">
+          <text size="20" bold="true" color="primary">Shop directory</text>
+          <text size="8" style="muted">Source: {source}</text>
+        </col>
+        <col width="170" align="right middle">
+          <text align="right">
+            <span size="16" bold="true" color="primary">{count(shops)}</span>
+            <span style="muted"> shops</span>
+          </text>
+          <text align="right" style="muted">{count(categories)} categories</text>
+        </col>
+      </row>
+      <line padding-top="6" thickness="1.5" color="primary" />
+    </header>
+
+    <content spacing="12">
+      <column>
+        <text padding-bottom="4" size="11" weight="semibold">Overview by category</text>
+        <grid columns="4">
+          <foreach item="k" in="categories">
+            <row margin="2" background="primary-light" padding="4 6">
+              <col width="*" size="8.5">{k.key}</col>
+              <col width="auto" size="8.5" bold="true" color="primary">{count(k)}</col>
+            </row>
+          </foreach>
+        </grid>
+      </column>
+
+      <table columns="24, 2.2*, 2.4*, 4*, 3*">
+        <thead background="primary" padding="5 4" color="white" weight="semibold">
+          <td>#</td><td>Shop</td><td>Website</td><td>Products</td><td>Note</td>
+        </thead>
+        <foreach item="k" in="categories">
+          <!-- category name row spanning the full width -->
+          <td colspan="5" margin-top="6" border-bottom="1 primary" padding="3 4">
+            <span size="10" bold="true" color="primary">{k.key}</span>
+            <span style="muted">  ({count(k)})</span>
+          </td>
+          <foreach item="r" in="k" zebra="white zebra">
+            <set name="index" value="index + 1" />
+            <tr style="cell">
+              <td align="right" style="muted">{index}</td>
+              <td weight="semibold">{r.Name}</td>
+              <td link="{url(r.Website)}" color="link" underline="true">{r.Website}</td>
+              <td>{r.Products}</td>
+              <td italic="true" color="note">{r.Note}</td>
+            </tr>
+          </foreach>
+        </foreach>
+      </table>
+    </content>
+
+    <footer>
+      <row>
+        <col width="*" size="7.5" style="muted">Generated {now:yyyy-MM-dd HH:mm} · {generator}</col>
+        <col width="*" align="right" size="7.5" style="muted">Page <page-number /> / <total-pages /></col>
+      </row>
+    </footer>
+  </page>
+</document>

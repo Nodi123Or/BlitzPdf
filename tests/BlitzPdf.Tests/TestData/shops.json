@@ -1,0 +1,765 @@
+[
+  {
+    "Name": "Aurora Store",
+    "Website": "www.aurora-store.example",
+    "Category": "Clothing & boutiques",
+    "Products": "Everyday basics and seasonal pieces",
+    "Note": ""
+  },
+  {
+    "Name": "Birch Market",
+    "Website": "birch-market.example",
+    "Category": "Clothing & boutiques",
+    "Products": "Accessories, watches, sunglasses",
+    "Note": ""
+  },
+  {
+    "Name": "Cobalt Studio",
+    "Website": "cobalt-studio.example",
+    "Category": "Clothing & boutiques",
+    "Products": "New arrivals every week, limited series",
+    "Note": "Family business since 1998"
+  },
+  {
+    "Name": "Delta & Co.",
+    "Website": "www.delta-co.example",
+    "Category": "Clothing & boutiques",
+    "Products": "Skincare, perfumes and gift sets",
+    "Note": ""
+  },
+  {
+    "Name": "Ember House",
+    "Website": "ember-house.example",
+    "Category": "Clothing & boutiques",
+    "Products": "Outlet prices all year",
+    "Note": ""
+  },
+  {
+    "Name": "Fjord Lane",
+    "Website": "fjord-lane.example",
+    "Category": "Clothing & boutiques",
+    "Products": "Premium brands",
+    "Note": ""
+  },
+  {
+    "Name": "Garnet Outlet",
+    "Website": "www.garnet-outlet.example",
+    "Category": "Clothing & boutiques",
+    "Products": "Shoes, bags and belts (sizes 35–46)",
+    "Note": "Returns within 30 days, in store or by post"
+  },
+  {
+    "Name": "Harbour Corner",
+    "Website": "harbour-corner.example",
+    "Category": "Clothing & boutiques",
+    "Products": "Notebooks, pens and art prints",
+    "Note": "Free delivery over 100 EUR"
+  },
+  {
+    "Name": "Indigo Collective",
+    "Website": "indigo-collective.example",
+    "Category": "Clothing & boutiques",
+    "Products": "Local designers, café and showroom",
+    "Note": "Large chain, 40+ stores"
+  },
+  {
+    "Name": "Juniper Supply",
+    "Website": "www.juniper-supply.example",
+    "Category": "Clothing & boutiques",
+    "Products": "Handmade products",
+    "Note": ""
+  },
+  {
+    "Name": "Kestrel Store",
+    "Website": "kestrel-store.example",
+    "Category": "Clothing & boutiques",
+    "Products": "Skincare, perfumes and gift sets",
+    "Note": "Free delivery over 100 EUR"
+  },
+  {
+    "Name": "Lumen Market",
+    "Website": "lumen-market.example",
+    "Category": "Clothing & boutiques",
+    "Products": "Outlet prices all year",
+    "Note": "Large chain, 40+ stores"
+  },
+  {
+    "Name": "Maple Studio",
+    "Website": "www.maple-studio.example",
+    "Category": "Clothing & boutiques",
+    "Products": "Premium brands",
+    "Note": ""
+  },
+  {
+    "Name": "Nimbus & Co.",
+    "Website": "nimbus-co.example",
+    "Category": "Clothing & boutiques",
+    "Products": "Shoes, bags and belts (sizes 35–46)",
+    "Note": ""
+  },
+  {
+    "Name": "Opal House",
+    "Website": "opal-house.example",
+    "Category": "Clothing & boutiques",
+    "Products": "Notebooks, pens and art prints",
+    "Note": ""
+  },
+  {
+    "Name": "Prairie Lane",
+    "Website": "www.prairie-lane.example",
+    "Category": "Clothing & boutiques",
+    "Products": "Local designers, café and showroom",
+    "Note": "Family business since 1998"
+  },
+  {
+    "Name": "Quartz Outlet",
+    "Website": "quartz-outlet.example",
+    "Category": "Clothing & boutiques",
+    "Products": "Handmade products",
+    "Note": ""
+  },
+  {
+    "Name": "Rivière Corner",
+    "Website": "riviere-corner.example",
+    "Category": "Clothing & boutiques",
+    "Products": "Everyday basics and seasonal pieces",
+    "Note": ""
+  },
+  {
+    "Name": "Saffron Collective",
+    "Website": "www.saffron-collective.example",
+    "Category": "Clothing & boutiques",
+    "Products": "Accessories, watches, sunglasses",
+    "Note": ""
+  },
+  {
+    "Name": "Tundra Supply",
+    "Website": "tundra-supply.example",
+    "Category": "Clothing & boutiques",
+    "Products": "New arrivals every week, limited series",
+    "Note": "Returns within 30 days, in store or by post"
+  },
+  {
+    "Name": "Umbra Store",
+    "Website": "umbra-store.example",
+    "Category": "Beauty & skincare",
+    "Products": "Shoes, bags and belts (sizes 35–46)",
+    "Note": ""
+  },
+  {
+    "Name": "Velvet Market",
+    "Website": "www.velvet-market.example",
+    "Category": "Beauty & skincare",
+    "Products": "Notebooks, pens and art prints",
+    "Note": ""
+  },
+  {
+    "Name": "Willow Studio",
+    "Website": "willow-studio.example",
+    "Category": "Beauty & skincare",
+    "Products": "Local designers, café and showroom",
+    "Note": "Returns within 30 days, in store or by post"
+  },
+  {
+    "Name": "Zephyr & Co.",
+    "Website": "zephyr-co.example",
+    "Category": "Beauty & skincare",
+    "Products": "Handmade products",
+    "Note": "Free delivery over 100 EUR"
+  },
+  {
+    "Name": "Čaplja House",
+    "Website": "www.caplja-house.example",
+    "Category": "Beauty & skincare",
+    "Products": "Everyday basics and seasonal pieces",
+    "Note": "Large chain, 40+ stores"
+  },
+  {
+    "Name": "Köhler Lane",
+    "Website": "kohler-lane.example",
+    "Category": "Beauty & skincare",
+    "Products": "Accessories, watches, sunglasses",
+    "Note": ""
+  },
+  {
+    "Name": "Łąka Outlet",
+    "Website": "laka-outlet.example",
+    "Category": "Beauty & skincare",
+    "Products": "New arrivals every week, limited series",
+    "Note": ""
+  },
+  {
+    "Name": "Señal Corner",
+    "Website": "www.senal-corner.example",
+    "Category": "Beauty & skincare",
+    "Products": "Skincare, perfumes and gift sets",
+    "Note": ""
+  },
+  {
+    "Name": "Aurora Supply",
+    "Website": "aurora-supply.example",
+    "Category": "Beauty & skincare",
+    "Products": "Outlet prices all year",
+    "Note": "Family business since 1998"
+  },
+  {
+    "Name": "Birch Store",
+    "Website": "birch-store.example",
+    "Category": "Beauty & skincare",
+    "Products": "Premium brands",
+    "Note": ""
+  },
+  {
+    "Name": "Cobalt Market",
+    "Website": "www.cobalt-market.example",
+    "Category": "Beauty & skincare",
+    "Products": "Handmade products",
+    "Note": ""
+  },
+  {
+    "Name": "Delta Studio",
+    "Website": "delta-studio.example",
+    "Category": "Beauty & skincare",
+    "Products": "Everyday basics and seasonal pieces",
+    "Note": "Family business since 1998"
+  },
+  {
+    "Name": "Ember & Co.",
+    "Website": "ember-co.example",
+    "Category": "Beauty & skincare",
+    "Products": "Accessories, watches, sunglasses",
+    "Note": ""
+  },
+  {
+    "Name": "Fjord House",
+    "Website": "www.fjord-house.example",
+    "Category": "Beauty & skincare",
+    "Products": "New arrivals every week, limited series",
+    "Note": ""
+  },
+  {
+    "Name": "Garnet Lane",
+    "Website": "garnet-lane.example",
+    "Category": "Beauty & skincare",
+    "Products": "Skincare, perfumes and gift sets",
+    "Note": ""
+  },
+  {
+    "Name": "Harbour Outlet",
+    "Website": "harbour-outlet.example",
+    "Category": "Beauty & skincare",
+    "Products": "Outlet prices all year",
+    "Note": "Returns within 30 days, in store or by post"
+  },
+  {
+    "Name": "Indigo Corner",
+    "Website": "www.indigo-corner.example",
+    "Category": "Fashion brands",
+    "Products": "Premium brands",
+    "Note": "Free delivery over 100 EUR"
+  },
+  {
+    "Name": "Juniper Collective",
+    "Website": "juniper-collective.example",
+    "Category": "Fashion brands",
+    "Products": "Shoes, bags and belts (sizes 35–46)",
+    "Note": "Large chain, 40+ stores"
+  },
+  {
+    "Name": "Kestrel Supply",
+    "Website": "kestrel-supply.example",
+    "Category": "Fashion brands",
+    "Products": "Notebooks, pens and art prints",
+    "Note": ""
+  },
+  {
+    "Name": "Lumen Store",
+    "Website": "www.lumen-store.example",
+    "Category": "Fashion brands",
+    "Products": "Local designers, café and showroom",
+    "Note": ""
+  },
+  {
+    "Name": "Maple Market",
+    "Website": "maple-market.example",
+    "Category": "Fashion brands",
+    "Products": "New arrivals every week, limited series",
+    "Note": "Large chain, 40+ stores"
+  },
+  {
+    "Name": "Nimbus Studio",
+    "Website": "nimbus-studio.example",
+    "Category": "Fashion brands",
+    "Products": "Skincare, perfumes and gift sets",
+    "Note": ""
+  },
+  {
+    "Name": "Opal & Co.",
+    "Website": "www.opal-co.example",
+    "Category": "Fashion brands",
+    "Products": "Outlet prices all year",
+    "Note": ""
+  },
+  {
+    "Name": "Prairie House",
+    "Website": "prairie-house.example",
+    "Category": "Fashion brands",
+    "Products": "Premium brands",
+    "Note": ""
+  },
+  {
+    "Name": "Quartz Lane",
+    "Website": "quartz-lane.example",
+    "Category": "Fashion brands",
+    "Products": "Shoes, bags and belts (sizes 35–46)",
+    "Note": "Family business since 1998"
+  },
+  {
+    "Name": "Rivière Outlet",
+    "Website": "www.riviere-outlet.example",
+    "Category": "Fashion brands",
+    "Products": "Notebooks, pens and art prints",
+    "Note": ""
+  },
+  {
+    "Name": "Saffron Corner",
+    "Website": "saffron-corner.example",
+    "Category": "Fashion brands",
+    "Products": "Local designers, café and showroom",
+    "Note": ""
+  },
+  {
+    "Name": "Tundra Collective",
+    "Website": "tundra-collective.example",
+    "Category": "Fashion brands",
+    "Products": "Handmade products",
+    "Note": ""
+  },
+  {
+    "Name": "Umbra Supply",
+    "Website": "www.umbra-supply.example",
+    "Category": "Fashion brands",
+    "Products": "Everyday basics and seasonal pieces",
+    "Note": "Returns within 30 days, in store or by post"
+  },
+  {
+    "Name": "Velvet Store",
+    "Website": "velvet-store.example",
+    "Category": "Fashion brands",
+    "Products": "Accessories, watches, sunglasses",
+    "Note": "Free delivery over 100 EUR"
+  },
+  {
+    "Name": "Willow Market",
+    "Website": "willow-market.example",
+    "Category": "Natural cosmetics",
+    "Products": "Premium brands",
+    "Note": ""
+  },
+  {
+    "Name": "Zephyr Studio",
+    "Website": "www.zephyr-studio.example",
+    "Category": "Natural cosmetics",
+    "Products": "Shoes, bags and belts (sizes 35–46)",
+    "Note": "Returns within 30 days, in store or by post"
+  },
+  {
+    "Name": "Čaplja & Co.",
+    "Website": "caplja-co.example",
+    "Category": "Natural cosmetics",
+    "Products": "Notebooks, pens and art prints",
+    "Note": "Free delivery over 100 EUR"
+  },
+  {
+    "Name": "Köhler House",
+    "Website": "kohler-house.example",
+    "Category": "Natural cosmetics",
+    "Products": "Local designers, café and showroom",
+    "Note": "Large chain, 40+ stores"
+  },
+  {
+    "Name": "Łąka Lane",
+    "Website": "www.laka-lane.example",
+    "Category": "Natural cosmetics",
+    "Products": "Handmade products",
+    "Note": ""
+  },
+  {
+    "Name": "Señal Outlet",
+    "Website": "senal-outlet.example",
+    "Category": "Natural cosmetics",
+    "Products": "Everyday basics and seasonal pieces",
+    "Note": ""
+  },
+  {
+    "Name": "Aurora Collective",
+    "Website": "aurora-collective.example",
+    "Category": "Natural cosmetics",
+    "Products": "Accessories, watches, sunglasses",
+    "Note": ""
+  },
+  {
+    "Name": "Birch Supply",
+    "Website": "www.birch-supply.example",
+    "Category": "Natural cosmetics",
+    "Products": "New arrivals every week, limited series",
+    "Note": "Family business since 1998"
+  },
+  {
+    "Name": "Cobalt Store",
+    "Website": "cobalt-store.example",
+    "Category": "Natural cosmetics",
+    "Products": "Skincare, perfumes and gift sets",
+    "Note": ""
+  },
+  {
+    "Name": "Delta Market",
+    "Website": "delta-market.example",
+    "Category": "Footwear",
+    "Products": "Outlet prices all year",
+    "Note": ""
+  },
+  {
+    "Name": "Ember Studio",
+    "Website": "www.ember-studio.example",
+    "Category": "Footwear",
+    "Products": "Local designers, café and showroom",
+    "Note": "Family business since 1998"
+  },
+  {
+    "Name": "Fjord & Co.",
+    "Website": "fjord-co.example",
+    "Category": "Footwear",
+    "Products": "Handmade products",
+    "Note": ""
+  },
+  {
+    "Name": "Garnet House",
+    "Website": "garnet-house.example",
+    "Category": "Footwear",
+    "Products": "Everyday basics and seasonal pieces",
+    "Note": ""
+  },
+  {
+    "Name": "Harbour Lane",
+    "Website": "www.harbour-lane.example",
+    "Category": "Footwear",
+    "Products": "Accessories, watches, sunglasses",
+    "Note": ""
+  },
+  {
+    "Name": "Indigo Outlet",
+    "Website": "indigo-outlet.example",
+    "Category": "Footwear",
+    "Products": "New arrivals every week, limited series",
+    "Note": "Returns within 30 days, in store or by post"
+  },
+  {
+    "Name": "Juniper Corner",
+    "Website": "juniper-corner.example",
+    "Category": "Footwear",
+    "Products": "Skincare, perfumes and gift sets",
+    "Note": "Free delivery over 100 EUR"
+  },
+  {
+    "Name": "Kestrel Collective",
+    "Website": "www.kestrel-collective.example",
+    "Category": "Footwear",
+    "Products": "Outlet prices all year",
+    "Note": "Large chain, 40+ stores"
+  },
+  {
+    "Name": "Lumen Supply",
+    "Website": "lumen-supply.example",
+    "Category": "Perfumes",
+    "Products": "Premium brands",
+    "Note": ""
+  },
+  {
+    "Name": "Maple Store",
+    "Website": "maple-store.example",
+    "Category": "Perfumes",
+    "Products": "Shoes, bags and belts (sizes 35–46)",
+    "Note": ""
+  },
+  {
+    "Name": "Nimbus Market",
+    "Website": "www.nimbus-market.example",
+    "Category": "Perfumes",
+    "Products": "Notebooks, pens and art prints",
+    "Note": ""
+  },
+  {
+    "Name": "Opal Studio",
+    "Website": "opal-studio.example",
+    "Category": "Perfumes",
+    "Products": "Accessories, watches, sunglasses",
+    "Note": ""
+  },
+  {
+    "Name": "Prairie & Co.",
+    "Website": "prairie-co.example",
+    "Category": "Perfumes",
+    "Products": "New arrivals every week, limited series",
+    "Note": ""
+  },
+  {
+    "Name": "Quartz House",
+    "Website": "www.quartz-house.example",
+    "Category": "Perfumes",
+    "Products": "Skincare, perfumes and gift sets",
+    "Note": ""
+  },
+  {
+    "Name": "Rivière Lane",
+    "Website": "riviere-lane.example",
+    "Category": "Perfumes",
+    "Products": "Outlet prices all year",
+    "Note": "Family business since 1998"
+  },
+  {
+    "Name": "Saffron Outlet",
+    "Website": "saffron-outlet.example",
+    "Category": "Pharmacy & dermocosmetics",
+    "Products": "Premium brands",
+    "Note": ""
+  },
+  {
+    "Name": "Tundra Corner",
+    "Website": "www.tundra-corner.example",
+    "Category": "Pharmacy & dermocosmetics",
+    "Products": "Shoes, bags and belts (sizes 35–46)",
+    "Note": ""
+  },
+  {
+    "Name": "Umbra Collective",
+    "Website": "umbra-collective.example",
+    "Category": "Pharmacy & dermocosmetics",
+    "Products": "Notebooks, pens and art prints",
+    "Note": ""
+  },
+  {
+    "Name": "Velvet Supply",
+    "Website": "velvet-supply.example",
+    "Category": "Pharmacy & dermocosmetics",
+    "Products": "Local designers, café and showroom",
+    "Note": "Returns within 30 days, in store or by post"
+  },
+  {
+    "Name": "Willow Store",
+    "Website": "www.willow-store.example",
+    "Category": "Pharmacy & dermocosmetics",
+    "Products": "Handmade products",
+    "Note": "Free delivery over 100 EUR"
+  },
+  {
+    "Name": "Zephyr Market",
+    "Website": "zephyr-market.example",
+    "Category": "Pharmacy & dermocosmetics",
+    "Products": "Everyday basics and seasonal pieces",
+    "Note": "Large chain, 40+ stores"
+  },
+  {
+    "Name": "Čaplja Studio",
+    "Website": "caplja-studio.example",
+    "Category": "Pharmacy & dermocosmetics",
+    "Products": "Outlet prices all year",
+    "Note": "Returns within 30 days, in store or by post"
+  },
+  {
+    "Name": "Köhler & Co.",
+    "Website": "www.kohler-co.example",
+    "Category": "Jewellery",
+    "Products": "Premium brands",
+    "Note": "Free delivery over 100 EUR"
+  },
+  {
+    "Name": "Łąka House",
+    "Website": "laka-house.example",
+    "Category": "Jewellery",
+    "Products": "Shoes, bags and belts (sizes 35–46)",
+    "Note": "Large chain, 40+ stores"
+  },
+  {
+    "Name": "Señal Lane",
+    "Website": "senal-lane.example",
+    "Category": "Jewellery",
+    "Products": "Notebooks, pens and art prints",
+    "Note": ""
+  },
+  {
+    "Name": "Aurora Corner",
+    "Website": "www.aurora-corner.example",
+    "Category": "Jewellery",
+    "Products": "Local designers, café and showroom",
+    "Note": ""
+  },
+  {
+    "Name": "Birch Collective",
+    "Website": "birch-collective.example",
+    "Category": "Jewellery",
+    "Products": "Handmade products",
+    "Note": ""
+  },
+  {
+    "Name": "Cobalt Supply",
+    "Website": "cobalt-supply.example",
+    "Category": "Jewellery",
+    "Products": "Everyday basics and seasonal pieces",
+    "Note": "Family business since 1998"
+  },
+  {
+    "Name": "Delta Store",
+    "Website": "www.delta-store.example",
+    "Category": "Books & stationery",
+    "Products": "Accessories, watches, sunglasses",
+    "Note": ""
+  },
+  {
+    "Name": "Ember Market",
+    "Website": "ember-market.example",
+    "Category": "Books & stationery",
+    "Products": "New arrivals every week, limited series",
+    "Note": ""
+  },
+  {
+    "Name": "Fjord Studio",
+    "Website": "fjord-studio.example",
+    "Category": "Books & stationery",
+    "Products": "Skincare, perfumes and gift sets",
+    "Note": ""
+  },
+  {
+    "Name": "Garnet & Co.",
+    "Website": "www.garnet-co.example",
+    "Category": "Books & stationery",
+    "Products": "Notebooks, pens and art prints",
+    "Note": ""
+  },
+  {
+    "Name": "Harbour House",
+    "Website": "harbour-house.example",
+    "Category": "Books & stationery",
+    "Products": "Local designers, café and showroom",
+    "Note": ""
+  },
+  {
+    "Name": "Indigo Lane",
+    "Website": "indigo-lane.example",
+    "Category": "Sports & outdoor",
+    "Products": "Handmade products",
+    "Note": ""
+  },
+  {
+    "Name": "Juniper Outlet",
+    "Website": "www.juniper-outlet.example",
+    "Category": "Sports & outdoor",
+    "Products": "Everyday basics and seasonal pieces",
+    "Note": "Returns within 30 days, in store or by post"
+  },
+  {
+    "Name": "Kestrel Corner",
+    "Website": "kestrel-corner.example",
+    "Category": "Sports & outdoor",
+    "Products": "Accessories, watches, sunglasses",
+    "Note": "Free delivery over 100 EUR"
+  },
+  {
+    "Name": "Lumen Collective",
+    "Website": "lumen-collective.example",
+    "Category": "Sports & outdoor",
+    "Products": "New arrivals every week, limited series",
+    "Note": "Large chain, 40+ stores"
+  },
+  {
+    "Name": "Maple Supply",
+    "Website": "www.maple-supply.example",
+    "Category": "Sports & outdoor",
+    "Products": "Skincare, perfumes and gift sets",
+    "Note": ""
+  },
+  {
+    "Name": "Nimbus Store",
+    "Website": "nimbus-store.example",
+    "Category": "Hair, nails & grooming",
+    "Products": "Outlet prices all year",
+    "Note": ""
+  },
+  {
+    "Name": "Opal Market",
+    "Website": "opal-market.example",
+    "Category": "Hair, nails & grooming",
+    "Products": "Premium brands",
+    "Note": ""
+  },
+  {
+    "Name": "Prairie Studio",
+    "Website": "www.prairie-studio.example",
+    "Category": "Hair, nails & grooming",
+    "Products": "Shoes, bags and belts (sizes 35–46)",
+    "Note": "Family business since 1998"
+  },
+  {
+    "Name": "Quartz & Co.",
+    "Website": "quartz-co.example",
+    "Category": "Hair, nails & grooming",
+    "Products": "Everyday basics and seasonal pieces",
+    "Note": ""
+  },
+  {
+    "Name": "Rivière House",
+    "Website": "riviere-house.example",
+    "Category": "Swimwear & underwear",
+    "Products": "Accessories, watches, sunglasses",
+    "Note": ""
+  },
+  {
+    "Name": "Saffron Lane",
+    "Website": "www.saffron-lane.example",
+    "Category": "Swimwear & underwear",
+    "Products": "New arrivals every week, limited series",
+    "Note": "Family business since 1998"
+  },
+  {
+    "Name": "Tundra Outlet",
+    "Website": "tundra-outlet.example",
+    "Category": "Swimwear & underwear",
+    "Products": "Skincare, perfumes and gift sets",
+    "Note": ""
+  },
+  {
+    "Name": "Umbra Corner",
+    "Website": "umbra-corner.example",
+    "Category": "Marketplace (all categories)",
+    "Products": "Outlet prices all year",
+    "Note": ""
+  },
+  {
+    "Name": "Velvet Collective",
+    "Website": "www.velvet-collective.example",
+    "Category": "Marketplace (all categories)",
+    "Products": "Premium brands",
+    "Note": ""
+  },
+  {
+    "Name": "Willow Supply",
+    "Website": "willow-supply.example",
+    "Category": "Marketplace (all categories)",
+    "Products": "Shoes, bags and belts (sizes 35–46)",
+    "Note": "Returns within 30 days, in store or by post"
+  },
+  {
+    "Name": "Zephyr Store",
+    "Website": "zephyr-store.example",
+    "Category": "Bags & accessories",
+    "Products": "Notebooks, pens and art prints",
+    "Note": "Free delivery over 100 EUR"
+  },
+  {
+    "Name": "Čaplja Market",
+    "Website": "www.caplja-market.example",
+    "Category": "Bags & accessories",
+    "Products": "Local designers, café and showroom",
+    "Note": "Large chain, 40+ stores"
+  }
+]

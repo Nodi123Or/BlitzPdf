@@ -1,0 +1,32 @@
+# BlitzPdf
+
+> BlitzPdf is a fully managed PDF generation library for .NET 10 and later. Documents are described with a fluent C# API or with XML templates. It has no native or NuGet dependencies and is compatible with Native AOT.
+
+To write code with BlitzPdf, read docs/ai-reference.md first. It is self-contained: rules, API, tested examples, errors and limits. Key facts: sizes are in points; a box holds exactly one content; use Column and Row to combine; styling methods can be called in any order; define table columns before cells.
+
+## Reference
+
+- [AI reference](docs/ai-reference.md): the whole library in one file, written for coding assistants
+- [API reference](docs/api.md): every public type and member, generated from the code
+- [Template schema](schemas/blitzpdf.xsd): XML schema of the template language
+
+## Guides
+
+- [Getting started](docs/getting-started.md): from an empty project to a complete invoice
+- [Layout](docs/layout.md): boxes, columns, rows, sizes, alignment and page flow
+- [Pages and documents](docs/pages.md): page sizes, headers, footers, page numbers, watermarks, metadata, saving
+- [Text and fonts](docs/text-and-fonts.md): styles, rich text, alignment, own fonts, fallback fonts
+- [Tables](docs/tables.md): columns, cells, spans, stripes, groups, long tables
+- [Images and graphics](docs/images-and-graphics.md): JPEG, PNG, SVG, lines, QR codes, barcodes
+- [Charts](docs/charts.md): column, bar, line, area, pie, scatter charts and sparklines
+- [Templates](docs/templates.md): the XML template language
+- [Data sources](docs/data.md): objects, JSON, Excel, CSV, databases, AOT models
+- [Recipes](docs/recipes.md): short solutions for common tasks
+- [Integration](docs/integration.md): ASP.NET Core, threads, containers, Native AOT, tests
+
+## Optional
+
+- [Performance](docs/performance.md): benchmarks and advice for large documents
+- [Troubleshooting](docs/troubleshooting.md): exceptions, common mistakes and limits
+- [Using BlitzPdf with AI assistants](docs/ai.md): project instructions and prompts
+- [Changelog](CHANGELOG.md): changes by version

@@ -1,0 +1,12 @@
+bin/
+obj/
+artifacts/
+TestResults/
+BenchmarkDotNet.Artifacts/
+.vs/
+.idea/
+*.user
+*.nupkg
+*.snupkg
+# Files that an editor extension writes into every open folder.
+.github/modernize/
