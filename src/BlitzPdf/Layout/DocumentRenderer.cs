@@ -48,7 +48,8 @@ internal static class DocumentRenderer
     /// <summary>How many consecutive pages without progress are tolerated before failing.</summary>
     private const int MaxStalledPages = 3;
 
-    public static void Render(PdfDocumentWriter writer, IReadOnlyList<PageTemplate> sections, List<TextTrace>? trace = null, DocumentState? state = null)
+    public static void Render(PdfDocumentWriter writer, IReadOnlyList<PageTemplate> sections, List<TextTrace>? trace = null, DocumentState? state = null,
+        CancellationToken cancellationToken = default)
     {
         var pages = new List<PageEntry>();
         var groupStart = 0; // index of the first page that counts as page 1
@@ -73,6 +74,7 @@ internal static class DocumentRenderer
             var first = true;
             while (first || !section.Content.IsComplete)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 first = false;
                 pageContext.PageIndex = pages.Count;
                 pageContext.PageNumber = pages.Count - groupStart + 1;
@@ -150,6 +152,7 @@ internal static class DocumentRenderer
             tags.Suppress++;
         for (var index = 0; index < pages.Count; index++)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             var entry = pages[index];
             var (section, page, size) = (entry.Section, entry.Page, entry.Size);
             pageContext.PageIndex = index;

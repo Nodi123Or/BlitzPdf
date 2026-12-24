@@ -263,6 +263,8 @@ internal static class PngRgbaDecoder
             if (pw > 0 && ph > 0)
                 rawSize += ph * (1 + ((long)pw * bitsPerPixel + 7) / 8);
         }
+        ResourceLimits.CheckImage("PNG", width, height);
+        ResourceLimits.CheckPngData(rawSize, idat.Length);
         if (rawSize > Array.MaxLength)
             throw new ImageFormatException("PNG: the image is too large.");
 

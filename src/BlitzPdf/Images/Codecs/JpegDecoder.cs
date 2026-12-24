@@ -251,6 +251,7 @@ internal ref struct JpegDecoder
         int count = s[5];
         if (_width == 0 || _height == 0)
             throw Error("dimensions not found (DNL is not supported).");
+        ResourceLimits.CheckImage("JPEG", _width, _height);
         if (count is not (1 or 3 or 4))
             throw Error($"{count} components are not supported.");
         if (s.Length < 6 + 3 * count)

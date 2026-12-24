@@ -53,6 +53,46 @@ Parallel.ForEach(invoices, invoice =>
 Large documents use additional threads while they are saved. Therefore, style functions (`s => s.Bold()`) must not
 change anything outside of themselves.
 
+## Stopping a document
+
+Everything that writes a document takes a `CancellationToken`: `WriteTo`, `ToArray`, `Save`, `ToImages`, `ToSvg` and
+the other exports, `PdfTemplate.Render`, and the output methods of `PdfOperation`. In a web application, pass the one
+of the request, so that the work ends when the user leaves:
+
+<!-- snippet kind=none -->
+```csharp
+app.MapGet("/report", (HttpContext context) =>
+    Results.File(CreateReport().ToArray(context.RequestAborted), "application/pdf"));
+```
+
+The token is checked between two pages (`PdfOperation`: between two objects), and then an `OperationCanceledException`
+is thrown. A canceled `Save` leaves no file. A canceled `WriteTo` leaves the part that was already written.
+
+## Files and data from users
+
+A file from somebody else can be small and still describe a huge amount of data. Such files are refused:
+
+| Limit | Default | Exception |
+|---|---|---|
+| `ResourceLimits.MaxImagePixels`: the largest image that is decoded | 100 million pixels (400 MB) | `ImageFormatException` |
+| `ResourceLimits.MaxDecodedPdfBytes`: what one stream of a loaded PDF, and the structure of the whole file, may unpack to | 256 MB | `PdfOperationException` |
+
+The limits apply to the whole process. Set them once, at the start, lower for a server with many users or higher for
+very large scans:
+
+<!-- snippet kind=none -->
+```csharp
+ResourceLimits.MaxImagePixels = 25_000_000;
+ResourceLimits.MaxDecodedPdfBytes = 64 * 1024 * 1024;
+```
+
+They are per image and per file, so also limit the size of an upload and how many are processed at once. There is no
+such limit for Excel files.
+
+In a template, a path that comes from data cannot leave the folder of the template; see
+[Paths from data](templates.md#paths-from-data). The template itself is trusted like code: do not load templates that
+users wrote.
+
 ## Containers and Linux
 
 There is nothing to install: no fonts, no native packages. The `chiseled` and `alpine` images of .NET work as they are.

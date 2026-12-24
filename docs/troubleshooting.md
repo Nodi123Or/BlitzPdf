@@ -13,7 +13,7 @@
 | `InvalidOperationException` | A second content in one box, a document without pages, a table without columns, a font that must not be embedded. | At the call or when saving |
 | `LayoutException` (`BlitzPdf.Layout`) | Content is larger than an empty page, or larger than a box with a fixed `Height`. The message has the available space and the element. | When saving |
 | `TemplateException` | A mistake in a template, with file, line and column. | When loading or creating |
-| `ImageFormatException` (`BlitzPdf.Images`) | A damaged image or an unsupported format. | When loading; for damaged PNG pixels, when saving |
+| `ImageFormatException` (`BlitzPdf.Images`) | A damaged image, an unsupported format, or more pixels than [`ResourceLimits`](integration.md#files-and-data-from-users) allows. | When loading; for damaged PNG pixels, when saving |
 | `FontFormatException` (`BlitzPdf.Fonts`) | A damaged font file. | When registering |
 | `KeyNotFoundException` | An unknown font family. The message lists the registered families. | When saving |
 | `MissingGlyphException` (`BlitzPdf.Fonts`) | A character that no font has, when `ThrowOnMissingGlyphs` is on. | When saving |

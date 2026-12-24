@@ -1,0 +1,64 @@
+using BlitzPdf.Images;
+
+namespace BlitzPdf;
+
+/// <summary>
+/// Limits for files that come from somebody else. A small compressed file can describe a huge amount of data; a file
+/// that needs more than these limits is refused with an exception before the memory is used. The limits apply to the
+/// whole process: set them once, at the start of the program.
+/// </summary>
+public static class ResourceLimits
+{
+    private static long s_maxImagePixels = 100_000_000;
+    private static long s_maxDecodedPdfBytes = 256L * 1024 * 1024;
+
+    /// <summary>
+    /// The largest image that is decoded, in pixels (width × height); 100 million by default. A decoded pixel takes
+    /// 4 bytes, so the default allows 400 MB for one image. A larger image is an <see cref="ImageFormatException"/>.
+    /// JPEG images, and PNG images without transparency, go into a PDF without being decoded, so the limit applies to
+    /// them only when they are resampled or a page is exported as an image.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">The value is not positive.</exception>
+    public static long MaxImagePixels
+    {
+        get => Volatile.Read(ref s_maxImagePixels);
+        set
+        {
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(value);
+            Volatile.Write(ref s_maxImagePixels, value);
+        }
+    }
+
+    /// <summary>
+    /// The most data, in bytes, that one compressed stream of a loaded PDF may unpack to, and also the most that the
+    /// structure of one file (its object and cross-reference streams) may take in total; 256 MB by default. More is a
+    /// <see cref="PdfOperationException"/>. Images, fonts and page content that are only copied are not unpacked and
+    /// do not count.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">The value is not positive.</exception>
+    public static long MaxDecodedPdfBytes
+    {
+        get => Volatile.Read(ref s_maxDecodedPdfBytes);
+        set
+        {
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(value);
+            Volatile.Write(ref s_maxDecodedPdfBytes, value);
+        }
+    }
+
+    /// <summary>Called by the image decoders before they allocate the pixels.</summary>
+    internal static void CheckImage(string format, long width, long height)
+    {
+        var limit = MaxImagePixels;
+        if (width * height > limit)
+            throw new ImageFormatException(
+                $"{format}: the image has {width} × {height} pixels; more than {limit} are not decoded (ResourceLimits.MaxImagePixels).");
+    }
+
+    /// <summary>Deflate packs at most 1032 bytes into one: less compressed data than that cannot hold the pixels.</summary>
+    internal static void CheckPngData(long rawSize, long compressedSize)
+    {
+        if (rawSize / 1032 > compressedSize)
+            throw new ImageFormatException("PNG: too little data in IDAT.");
+    }
+}

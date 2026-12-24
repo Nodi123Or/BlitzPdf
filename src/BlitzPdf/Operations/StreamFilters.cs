@@ -9,7 +9,11 @@ namespace BlitzPdf.Operations;
 /// </summary>
 internal static class StreamFilters
 {
-    public static byte[] Decode(ReadOnlySpan<byte> data, PdfDict dict)
+    /// <summary>The data with every filter removed, within <see cref="ResourceLimits.MaxDecodedPdfBytes"/>.</summary>
+    public static byte[] Decode(ReadOnlySpan<byte> data, PdfDict dict) => Decode(data, dict, ResourceLimits.MaxDecodedPdfBytes);
+
+    /// <summary>The data with every filter removed; more than <paramref name="limit"/> bytes, after any filter, is an error.</summary>
+    public static byte[] Decode(ReadOnlySpan<byte> data, PdfDict dict, long limit)
     {
         var filter = dict.Get("Filter") ?? dict.Get("F");
         if (filter is null)
@@ -17,7 +21,7 @@ internal static class StreamFilters
         var parms = dict.Get("DecodeParms") ?? dict.Get("DP");
 
         if (filter is PdfName single)
-            return Apply(single.Value, data, parms as PdfDict);
+            return Apply(single.Value, data, parms as PdfDict, limit);
         if (filter is not PdfArr filters)
             throw new PdfOperationException("The stream has an invalid /Filter entry.");
 
@@ -32,25 +36,25 @@ internal static class StreamFilters
                 PdfDict d when filters.Count == 1 => d,
                 _ => null,
             };
-            current = Apply(name.Value, current is null ? data : current, p);
+            current = Apply(name.Value, current is null ? data : current, p, limit);
         }
         return current ?? data.ToArray();
     }
 
-    private static byte[] Apply(string filter, ReadOnlySpan<byte> data, PdfDict? parms)
+    private static byte[] Apply(string filter, ReadOnlySpan<byte> data, PdfDict? parms, long limit)
     {
         switch (filter)
         {
             case "FlateDecode" or "Fl":
-                return Predict(Inflate(data), parms);
+                return Predict(Inflate(data, limit), parms);
             case "LZWDecode" or "LZW":
-                return Predict(Lzw(data, (parms?.GetInt("EarlyChange", 1) ?? 1) != 0), parms);
+                return Predict(Lzw(data, (parms?.GetInt("EarlyChange", 1) ?? 1) != 0, limit), parms);
             case "ASCIIHexDecode" or "AHx":
                 return AsciiHex(data);
             case "ASCII85Decode" or "A85":
                 return Ascii85(data);
             case "RunLengthDecode" or "RL":
-                return RunLength(data);
+                return RunLength(data, limit);
             case "Crypt":
                 return data.ToArray();
             default:
@@ -58,28 +62,40 @@ internal static class StreamFilters
         }
     }
 
+    /// <summary>A first guess of the size: never more than the limit, whatever the size of the packed data.</summary>
+    private static int Capacity(long guess, long limit) => (int)Math.Clamp(guess, 0, Math.Min(limit, 64 * 1024 * 1024));
+
+    private static void Check(long size, long limit)
+    {
+        if (size > limit)
+            throw new DecodedSizeException();
+    }
+
+    /// <inheritdoc cref="Inflate(ReadOnlySpan{byte}, long)"/>
+    public static byte[] Inflate(ReadOnlySpan<byte> data) => Inflate(data, ResourceLimits.MaxDecodedPdfBytes);
+
     /// <summary>zlib data; damaged or truncated data gives what could be decoded (like viewers do).</summary>
-    public static byte[] Inflate(ReadOnlySpan<byte> data)
+    public static byte[] Inflate(ReadOnlySpan<byte> data, long limit)
     {
         if (data.Length == 0)
             return [];
         var copy = data.ToArray();
-        var result = TryInflate(copy, zlib: true, out var complete);
+        var result = TryInflate(copy, zlib: true, limit, out var complete);
         if (complete)
             return result;
         // No valid zlib header or a bad checksum: try the raw deflate data after the 2 header bytes.
         if (copy.Length > 2)
         {
-            var raw = TryInflate(copy.AsSpan(2).ToArray(), zlib: false, out _);
+            var raw = TryInflate(copy.AsSpan(2).ToArray(), zlib: false, limit, out _);
             if (raw.Length > result.Length)
                 return raw;
         }
         return result;
     }
 
-    private static byte[] TryInflate(byte[] data, bool zlib, out bool complete)
+    private static byte[] TryInflate(byte[] data, bool zlib, long limit, out bool complete)
     {
-        var output = new MemoryStream(Math.Max(256, data.Length * 3));
+        var output = new MemoryStream(Capacity(data.Length * 3L, limit));
         complete = false;
         try
         {
@@ -88,7 +104,10 @@ internal static class StreamFilters
             var buffer = new byte[Math.Clamp(data.Length * 2, 1024, 81920)];
             int read;
             while ((read = inflater.Read(buffer, 0, buffer.Length)) > 0)
+            {
+                Check(output.Length + read, limit);
                 output.Write(buffer, 0, read);
+            }
             complete = true;
         }
         catch (InvalidDataException)
@@ -259,12 +278,13 @@ internal static class StreamFilters
         return output.ToArray();
     }
 
-    private static byte[] RunLength(ReadOnlySpan<byte> data)
+    private static byte[] RunLength(ReadOnlySpan<byte> data, long limit)
     {
-        var output = new MemoryStream(data.Length * 2);
+        var output = new MemoryStream(Capacity(data.Length * 2L, limit));
         var i = 0;
         while (i < data.Length)
         {
+            Check(output.Length, limit);
             var length = data[i++];
             if (length == 128)
                 break;
@@ -284,9 +304,9 @@ internal static class StreamFilters
         return output.ToArray();
     }
 
-    private static byte[] Lzw(ReadOnlySpan<byte> data, bool earlyChange)
+    private static byte[] Lzw(ReadOnlySpan<byte> data, bool earlyChange, long limit)
     {
-        var output = new MemoryStream(data.Length * 3);
+        var output = new MemoryStream(Capacity(data.Length * 3L, limit));
         // Table of (prefix code, last byte); a sequence is rebuilt backwards into a stack.
         var prefix = new short[4096];
         var suffix = new byte[4096];
@@ -338,6 +358,7 @@ internal static class StreamFilters
                 }
                 var first = (byte)current;
                 stack[top++] = first;
+                Check(output.Length + top, limit);
                 while (top > 0)
                     output.WriteByte(stack[--top]);
 
@@ -356,3 +377,10 @@ internal static class StreamFilters
         return output.ToArray();
     }
 }
+
+/// <summary>
+/// A stream unpacks to more than allowed. Unlike damage, which is worked around where possible, this ends the operation:
+/// a result without the object would be silently incomplete, and trying another way would unpack the data again.
+/// </summary>
+internal sealed class DecodedSizeException() : PdfOperationException(
+    $"The PDF unpacks to more data than allowed ({ResourceLimits.MaxDecodedPdfBytes} bytes, ResourceLimits.MaxDecodedPdfBytes).");

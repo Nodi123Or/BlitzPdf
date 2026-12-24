@@ -98,7 +98,7 @@ internal sealed class PageStamper
                 {
                     if (parts[i] is not PdfStm part)
                         continue;
-                    joined.Write(part.Decode());
+                    joined.Write(part.Decode(Math.Max(0, ResourceLimits.MaxDecodedPdfBytes - joined.Length)));
                     joined.WriteByte((byte)'\n');
                 }
             }

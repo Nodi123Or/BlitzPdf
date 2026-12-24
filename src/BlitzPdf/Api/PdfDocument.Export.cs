@@ -64,22 +64,26 @@ public sealed partial class PdfDocument
     /// large page, are rasterized and encoded on several threads.
     /// </summary>
     /// <exception cref="NotSupportedException">The requested format, or decoding a JPEG image used in the document, is not available.</exception>
-    public IReadOnlyList<byte[]> ToImages(ImageExportOptions? options = null)
+    /// <param name="cancellationToken">Stops the work, between two pages, with an <see cref="OperationCanceledException"/>.</param>
+    public IReadOnlyList<byte[]> ToImages(ImageExportOptions? options = null, CancellationToken cancellationToken = default)
     {
         options ??= new ImageExportOptions();
         CheckFormat(options);
-        var capture = Capture();
+        var capture = Capture(cancellationToken);
         var pages = capture.Pages;
         var result = new byte[pages.Count][];
         var (atOnce, perPage) = Threads(pages.Count);
         if (atOnce == 1)
         {
             for (var i = 0; i < result.Length; i++)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
                 result[i] = RenderImage(capture, pages[i], options, perPage);
+            }
         }
         else
         {
-            Parallel.For(0, pages.Count, new ParallelOptions { MaxDegreeOfParallelism = atOnce },
+            Parallel.For(0, pages.Count, new ParallelOptions { MaxDegreeOfParallelism = atOnce, CancellationToken = cancellationToken },
                 i => result[i] = RenderImage(capture, pages[i], options, perPage));
         }
         return result;
@@ -91,18 +95,22 @@ public sealed partial class PdfDocument
     /// The document is laid out when the enumeration starts.
     /// </summary>
     /// <exception cref="NotSupportedException">The requested format, or decoding a JPEG image used in the document, is not available.</exception>
-    public IEnumerable<byte[]> EnumerateImages(ImageExportOptions? options = null)
+    /// <param name="cancellationToken">Stops the work, between two pages, with an <see cref="OperationCanceledException"/>.</param>
+    public IEnumerable<byte[]> EnumerateImages(ImageExportOptions? options = null, CancellationToken cancellationToken = default)
     {
         options ??= new ImageExportOptions();
         CheckFormat(options);
-        return Enumerate(this, options);
+        return Enumerate(this, options, cancellationToken);
 
-        static IEnumerable<byte[]> Enumerate(PdfDocument document, ImageExportOptions options)
+        static IEnumerable<byte[]> Enumerate(PdfDocument document, ImageExportOptions options, CancellationToken cancellationToken)
         {
-            var capture = document.Capture();
+            var capture = document.Capture(cancellationToken);
             var threads = Math.Clamp(Environment.ProcessorCount, 1, 64);
             foreach (var page in capture.Pages)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
                 yield return RenderImage(capture, page, options, threads);
+            }
         }
     }
 
@@ -114,18 +122,19 @@ public sealed partial class PdfDocument
     /// </code>
     /// </summary>
     /// <exception cref="NotSupportedException">The requested format, or decoding a JPEG image used in the document, is not available.</exception>
-    public void SaveImages(Func<int, string> pathForPageIndex, ImageExportOptions? options = null)
+    /// <param name="cancellationToken">Stops the work, between two pages, with an <see cref="OperationCanceledException"/>.</param>
+    public void SaveImages(Func<int, string> pathForPageIndex, ImageExportOptions? options = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(pathForPageIndex);
         options ??= new ImageExportOptions();
         CheckFormat(options);
-        var capture = Capture();
+        var capture = Capture(cancellationToken);
         var pages = capture.Pages;
         var paths = new string[pages.Count];
         for (var i = 0; i < paths.Length; i++)
             paths[i] = pathForPageIndex(i) ?? throw new ArgumentException($"No path for page index {i}.", nameof(pathForPageIndex));
         var (atOnce, perPage) = Threads(pages.Count);
-        Parallel.For(0, pages.Count, new ParallelOptions { MaxDegreeOfParallelism = atOnce },
+        Parallel.For(0, pages.Count, new ParallelOptions { MaxDegreeOfParallelism = atOnce, CancellationToken = cancellationToken },
             i => File.WriteAllBytes(paths[i], RenderImage(capture, pages[i], options, perPage)));
     }
 
@@ -133,35 +142,41 @@ public sealed partial class PdfDocument
     /// Every page as a standalone SVG document, in page order. Text is written as glyph outlines (no fonts are
     /// needed to show it, and it looks exactly as in the PDF); images are embedded.
     /// </summary>
-    public IReadOnlyList<string> ToSvg()
+    /// <param name="cancellationToken">Stops the work, between two pages, with an <see cref="OperationCanceledException"/>.</param>
+    public IReadOnlyList<string> ToSvg(CancellationToken cancellationToken = default)
     {
-        var capture = Capture();
+        var capture = Capture(cancellationToken);
         var pages = capture.Pages;
         var result = new string[pages.Count];
         if (pages.Count == 1)
             result[0] = RenderSvg(capture, pages[0]);
         else
-            Parallel.For(0, pages.Count, i => result[i] = RenderSvg(capture, pages[i]));
+            Parallel.For(0, pages.Count, new ParallelOptions { CancellationToken = cancellationToken }, i => result[i] = RenderSvg(capture, pages[i]));
         return result;
     }
 
     /// <summary>The pages as SVG documents one at a time, as they are asked for. The document is laid out when the enumeration starts.</summary>
-    public IEnumerable<string> EnumerateSvg()
+    /// <param name="cancellationToken">Stops the work, between two pages, with an <see cref="OperationCanceledException"/>.</param>
+    public IEnumerable<string> EnumerateSvg(CancellationToken cancellationToken = default)
     {
-        var capture = Capture();
+        var capture = Capture(cancellationToken);
         foreach (var page in capture.Pages)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
             yield return RenderSvg(capture, page);
+        }
     }
 
     /// <summary>
     /// Saves every page as an SVG file (UTF-8). <paramref name="pathForPageIndex"/> gives the file path for a page
     /// index (0-based); existing files are overwritten.
     /// </summary>
-    public void SaveSvg(Func<int, string> pathForPageIndex)
+    /// <param name="cancellationToken">Stops the work, between two pages, with an <see cref="OperationCanceledException"/>.</param>
+    public void SaveSvg(Func<int, string> pathForPageIndex, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(pathForPageIndex);
         var index = 0;
-        foreach (var svg in EnumerateSvg())
+        foreach (var svg in EnumerateSvg(cancellationToken))
         {
             var path = pathForPageIndex(index) ?? throw new ArgumentException($"No path for page index {index}.", nameof(pathForPageIndex));
             File.WriteAllText(path, svg, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
@@ -184,7 +199,7 @@ public sealed partial class PdfDocument
     /// Lays the document out exactly as for PDF and records the pages instead of keeping the file: the PDF bytes go
     /// nowhere and are not compressed.
     /// </summary>
-    internal PageCapture Capture()
+    internal PageCapture Capture(CancellationToken cancellationToken = default)
     {
         if (_pages.Count == 0)
             throw new InvalidOperationException("The document has no pages (call AddPage).");
@@ -197,10 +212,10 @@ public sealed partial class PdfDocument
         {
             var first = new DocumentState();
             using var dry = new PdfDocumentWriter(Stream.Null, new PdfWriterOptions { Compression = CompressionLevel.NoCompression, ObjectStreams = false });
-            DocumentRenderer.Render(dry, BuildSections(inspect: false), null, first);
+            DocumentRenderer.Render(dry, BuildSections(inspect: false), null, first, cancellationToken);
             state.KnownSections = first.Sections;
         }
-        DocumentRenderer.Render(writer, BuildSections(), null, state);
+        DocumentRenderer.Render(writer, BuildSections(), null, state, cancellationToken);
         return capture; // the writer is not closed: fonts, the page tree and the trailer are never needed
     }
 

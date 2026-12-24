@@ -20,6 +20,7 @@ internal sealed class PdfFileWriter
     public PdfCrypt? Crypt;
     public byte[] Id0 = [];
     public byte[] Id1 = [];
+    public CancellationToken Cancellation;
 
     private PdfIndirect? _encryptRef;
     private readonly List<PdfIndirect> _numbered = [];
@@ -64,6 +65,7 @@ internal sealed class PdfFileWriter
     /// <summary>"N 0 obj … endobj" for a numbered slot.</summary>
     private void WriteObject(PdfOut w, PdfIndirect slot)
     {
+        Cancellation.ThrowIfCancellationRequested();
         var number = slot.OutNumber;
         var crypt = ReferenceEquals(slot, _encryptRef) ? null : Crypt;
         w.WriteInt(number);

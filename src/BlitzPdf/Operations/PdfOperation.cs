@@ -435,7 +435,8 @@ public sealed class PdfOperation
     /// Saves the result to a file (an existing file is overwritten, also the file that was loaded). The file is
     /// replaced only after the result was written completely.
     /// </summary>
-    public void Save(string path)
+    /// <param name="cancellationToken">Stops the work with an <see cref="OperationCanceledException"/>.</param>
+    public void Save(string path, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(path);
         var full = Path.GetFullPath(path);
@@ -443,7 +444,7 @@ public sealed class PdfOperation
         try
         {
             using (var file = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1 << 16))
-                Write(file);
+                Write(file, cancellationToken);
             File.Move(temporary, full, overwrite: true);
         }
         finally
@@ -466,23 +467,25 @@ public sealed class PdfOperation
     }
 
     /// <summary>The result as a byte array.</summary>
-    public byte[] ToArray()
+    /// <param name="cancellationToken">Stops the work with an <see cref="OperationCanceledException"/>.</param>
+    public byte[] ToArray(CancellationToken cancellationToken = default)
     {
         using var memory = new MemoryStream();
-        Write(memory);
+        Write(memory, cancellationToken);
         return memory.ToArray();
     }
 
     /// <summary>Writes the result to a stream (the stream is left open).</summary>
-    public void WriteTo(Stream output)
+    /// <param name="cancellationToken">Stops the work with an <see cref="OperationCanceledException"/>.</param>
+    public void WriteTo(Stream output, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(output);
         if (!output.CanWrite)
             throw new ArgumentException("The stream is not writable.", nameof(output));
-        Write(output);
+        Write(output, cancellationToken);
     }
 
-    private void Write(Stream output) => Guarded(() =>
+    private void Write(Stream output, CancellationToken cancellationToken) => Guarded(() =>
     {
         if (_pages.Count == 0)
             throw new PdfOperationException("The result has no pages; a PDF needs at least one.");
@@ -560,6 +563,7 @@ public sealed class PdfOperation
             Crypt = crypt,
             Id0 = id0,
             Id1 = RandomNumberGenerator.GetBytes(16),
+            Cancellation = cancellationToken,
         };
         writer.Write(output, _primary.CatalogRef, _primary.Trailer.GetRaw("Info") as PdfIndirect, _pages);
         return 0;

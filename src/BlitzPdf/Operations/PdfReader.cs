@@ -21,6 +21,7 @@ internal sealed class PdfReader
     private bool _recovered;
     private int _encryptNumber;
     private int _lengthDepth;
+    private long _decodedStructure;
 
     /// <summary>The trailer of the newest revision, completed with entries of older ones.</summary>
     public PdfDict Trailer { get; private set; } = new(0);
@@ -59,7 +60,7 @@ internal sealed class PdfReader
         {
             ReadCrossReferences();
         }
-        catch (Exception e) when (e is not OutOfMemoryException)
+        catch (Exception e) when (e is not (OutOfMemoryException or DecodedSizeException))
         {
             Recover(keepTrailer: false);
         }
@@ -301,7 +302,7 @@ internal sealed class PdfReader
             {
                 result = ReadObjectStream(stm);
             }
-            catch (PdfOperationException)
+            catch (PdfOperationException e) when (e is not DecodedSizeException)
             {
             }
         }
@@ -309,9 +310,17 @@ internal sealed class PdfReader
         return result;
     }
 
-    private static ObjectStream ReadObjectStream(PdfStm stm)
+    /// <summary>Object streams stay in memory, so the limit is for all of them together.</summary>
+    private byte[] DecodeStructure(PdfStm stm)
     {
-        var data = stm.Decode();
+        var data = stm.Decode(Math.Max(0, ResourceLimits.MaxDecodedPdfBytes - _decodedStructure));
+        _decodedStructure += data.Length;
+        return data;
+    }
+
+    private ObjectStream ReadObjectStream(PdfStm stm)
+    {
+        var data = DecodeStructure(stm);
         var count = (int)Math.Clamp(stm.Dict.GetInt("N"), 0, data.Length);
         var first = (int)Math.Clamp(stm.Dict.GetInt("First"), 0, data.Length);
         var numbers = new int[count];
@@ -438,7 +447,7 @@ internal sealed class PdfReader
                 {
                     ReadXrefStream(hybrid.Value);
                 }
-                catch (PdfOperationException)
+                catch (PdfOperationException e) when (e is not DecodedSizeException)
                 {
                 }
                 if (freed is not null)
@@ -470,7 +479,7 @@ internal sealed class PdfReader
         int w0 = (int)w.Number(0), w1 = (int)w.Number(1), w2 = (int)w.Number(2);
         if (w0 is < 0 or > 8 || w1 is < 0 or > 8 || w2 is < 0 or > 8 || w0 + w1 + w2 == 0)
             throw new PdfOperationException("The cross-reference stream has an invalid /W.");
-        var rows = stream.Decode();
+        var rows = DecodeStructure(stream);
         var rowLength = w0 + w1 + w2;
         var size = dict.GetInt("Size");
         var index = dict.GetArr("Index");
@@ -593,7 +602,7 @@ internal sealed class PdfReader
                     var parser = new PdfParser(data, hit + 7, data.Length, this);
                     found = parser.ParseObject() as PdfDict;
                 }
-                catch (PdfOperationException)
+                catch (PdfOperationException e) when (e is not DecodedSizeException)
                 {
                 }
                 if (found is null)
@@ -623,7 +632,7 @@ internal sealed class PdfReader
                         continue;
                     dict = parser.ParseObject() as PdfDict;
                 }
-                catch (PdfOperationException)
+                catch (PdfOperationException e) when (e is not DecodedSizeException)
                 {
                     continue;
                 }
