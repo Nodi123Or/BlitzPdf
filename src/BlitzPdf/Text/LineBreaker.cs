@@ -29,35 +29,68 @@ internal readonly record struct TextLine
     public required int SpaceCount { get; init; }
 }
 
-/// <summary>Result of laying out a paragraph for a single width.</summary>
-internal sealed class TextLayout(ShapedParagraph paragraph, TextLine[] lines, double maxWidth)
+/// <summary>The text appended to the last line of a paragraph cut by <see cref="TextStyle.MaxLines"/>.</summary>
+internal sealed class TextEllipsis(GlyphRun run, ushort[] glyphs, int[] codePoints, double width)
 {
-    public ShapedParagraph Paragraph { get; } = paragraph;
-    public TextLine[] Lines { get; } = lines;
+    public GlyphRun Run { get; } = run;
+    public ushort[] Glyphs { get; } = glyphs;
+    public int[] CodePoints { get; } = codePoints;
+    public double Width { get; } = width;
+}
+
+/// <summary>Result of laying out a paragraph for a single width.</summary>
+internal class TextLayout
+{
+    public TextLayout(ShapedParagraph paragraph, TextLine[] lines, double maxWidth)
+    {
+        Paragraph = paragraph;
+        Lines = lines;
+        MaxWidth = maxWidth;
+        var width = 0.0;
+        var height = 0.0;
+        var indent = paragraph.DefaultRun.Style.FirstLineIndent;
+        for (var i = 0; i < lines.Length; i++)
+        {
+            var lineWidth = lines[i].Width;
+            if (indent != 0 && (i == 0 || lines[i - 1].IsHardEnd))
+                lineWidth += indent;
+            width = i == 0 ? lineWidth : Math.Max(width, lineWidth);
+            height += lines[i].Height;
+        }
+        Width = width;
+        Height = height;
+    }
+
+    public ShapedParagraph Paragraph { get; }
+    public TextLine[] Lines { get; }
 
     /// <summary>The width it was laid out for (the line-break limit).</summary>
-    public double MaxWidth { get; } = maxWidth;
+    public double MaxWidth { get; }
 
-    /// <summary>Width of the widest line.</summary>
-    public double Width { get; } = MaxWidthOf(lines);
+    /// <summary>Width of the widest line (with its indentation).</summary>
+    public double Width { get; }
 
-    public double Height { get; } = HeightOf(lines);
+    public double Height { get; }
 
-    private static double MaxWidthOf(TextLine[] lines)
+    /// <summary>Drawn after the last line, when the paragraph was cut (null otherwise).</summary>
+    public virtual TextEllipsis? Ellipsis => null;
+
+    /// <summary>Indentation of the first line of every paragraph (<see cref="TextStyle.FirstLineIndent"/>); 0 for most text.</summary>
+    public double FirstLineIndent => Paragraph.DefaultRun.Style.FirstLineIndent;
+
+    /// <summary>Indentation of line <paramref name="index"/> in pt: the first line of a paragraph is indented.</summary>
+    public double IndentOf(int index)
     {
-        var max = 0.0;
-        for (var i = 0; i < lines.Length; i++)
-            max = i == 0 ? lines[i].Width : Math.Max(max, lines[i].Width);
-        return max;
+        var indent = FirstLineIndent;
+        return indent != 0 && (index == 0 || Lines[index - 1].IsHardEnd) ? indent : 0;
     }
+}
 
-    private static double HeightOf(TextLine[] lines)
-    {
-        var sum = 0.0;
-        foreach (var line in lines)
-            sum += line.Height;
-        return sum;
-    }
+/// <summary>A layout cut by <see cref="TextStyle.MaxLines"/>, with the text appended to its last line.</summary>
+internal sealed class ClampedTextLayout(ShapedParagraph paragraph, TextLine[] lines, double maxWidth, TextEllipsis ellipsis)
+    : TextLayout(paragraph, lines, maxWidth)
+{
+    public override TextEllipsis? Ellipsis { get; } = ellipsis;
 }
 
 /// <summary>
@@ -91,16 +124,23 @@ internal static class LineBreaker
 
         var runs = paragraph.Runs;
         var singleRun = runs.Length == 1;
-        // A width up to this limit cannot overflow after rounding down, so the exact check is skipped for it.
-        var certainFit = maxWidth - 1e-6;
+        // Paragraph-level settings come from the style of the first part.
+        var paragraphStyle = paragraph.DefaultRun.Style;
+        var indent = paragraphStyle.FirstLineIndent;
+        var fullWidth = maxWidth;
+        var paragraphStart = true;
         // The run of the glyph being scanned, with its range of glyphs (a line can start before the previous one ended).
         int runFirst = 0, runEnd = 0;
         FontFace? face = null;
-        double scale = 0, letterSpacing = 0;
+        double scale = 0, letterSpacing = 0, wordSpacing = 0;
 
         var start = 0;
         while (start < count)
         {
+            // The first line of a paragraph is narrower by the indentation.
+            maxWidth = paragraphStart && indent != 0 ? Math.Max(0, fullWidth - indent) : fullWidth;
+            // A width up to this limit cannot overflow after rounding down, so the exact check is skipped for it.
+            var certainFit = maxWidth - 1e-6;
             var width = 0.0;          // width up to and including glyph i (without the kern of the last one)
             var lastBreak = -1;       // the last glyph AFTER which a break is allowed
             var end = -1;
@@ -119,11 +159,24 @@ internal static class LineBreaker
                 ref readonly var glyph = ref g[i];
                 var flags = glyph.Flags;
 
-                if ((flags & GlyphFlags.Newline) != 0)
+                if ((flags & (GlyphFlags.Newline | GlyphFlags.SoftHyphen)) != 0)
                 {
-                    end = i + 1;
-                    hard = true;
-                    break;
+                    if ((flags & GlyphFlags.Newline) != 0)
+                    {
+                        end = i + 1;
+                        hard = true;
+                        break;
+                    }
+                    // Soft hyphen: nothing inside a line. The line may end here if the hyphen, drawn then, still fits.
+                    var hyphenated = width + paragraph.HyphenAdvance(i);
+                    if (i > start && !Overflows(hyphenated, maxWidth))
+                    {
+                        lastBreak = i;
+                        breakVisibleEnd = i + 1;
+                        breakVisibleWidth = hyphenated;
+                        breakVisibleSpaces = spaces;
+                    }
+                    continue;
                 }
 
                 if (i >= runEnd || i < runFirst)
@@ -135,6 +188,7 @@ internal static class LineBreaker
                     face = run.Face;
                     scale = run.Scale;
                     letterSpacing = run.LetterSpacing;
+                    wordSpacing = run.WordSpacing;
                 }
 
                 var isSpace = (flags & GlyphFlags.Space) != 0;
@@ -157,17 +211,23 @@ internal static class LineBreaker
                     else
                     {
                         end = i;
+                        // A cluster (a letter with its marks, a syllable) is never split.
+                        while (end > start + 1 && (g[end].Flags & GlyphFlags.NoBreakBefore) != 0)
+                            end--;
+                        if (end < i)
+                            visibleEnd = start; // the sums of the scan no longer hold: the line is measured again
                     }
                     break;
                 }
 
-                width += advance;
                 if (isSpace)
                 {
                     spaces++;
+                    width += advance + wordSpacing; // the same sum as ShapedParagraph.Advance
                 }
                 else
                 {
+                    width += advance;
                     visibleEnd = i + 1;
                     visibleWidth = width;
                     visibleSpaces = spaces;
@@ -188,9 +248,11 @@ internal static class LineBreaker
             }
 
             // The visible part was summed while scanning and has one font: the sums are already known (the same doubles).
-            lines.Add(singleRun && visibleEnd > start
+            var line = singleRun && visibleEnd > start
                 ? SingleRunLine(paragraph, start, end, visibleEnd, visibleWidth, visibleSpaces, hard)
-                : MakeLine(paragraph, start, end, hard));
+                : MakeLine(paragraph, start, end, hard);
+            lines.Add(line);
+            paragraphStart = hard;
             start = end;
 
             // Text ending with '\n' has one more (empty) line.
@@ -198,7 +260,57 @@ internal static class LineBreaker
                 lines.Add(EmptyLine(paragraph, count - 1));
         }
 
-        return new TextLayout(paragraph, [.. lines], maxWidth);
+        maxWidth = fullWidth;
+        TextEllipsis? ellipsis = null;
+        if (paragraphStyle.MaxLines is { } maxLines && lines.Count > maxLines)
+            ellipsis = Clamp(paragraph, lines, maxLines, maxWidth);
+        var spacing = paragraphStyle.ParagraphSpacing;
+        if (spacing != 0)
+        {
+            // Space after every paragraph but the last one (the text itself is followed by the spacing of its container).
+            for (var i = 0; i < lines.Count - 1; i++)
+                if (lines[i].IsHardEnd)
+                    lines[i] = lines[i] with { Height = lines[i].Height + spacing };
+        }
+
+        return ellipsis is null ? new TextLayout(paragraph, [.. lines], maxWidth) : new ClampedTextLayout(paragraph, [.. lines], maxWidth, ellipsis);
+    }
+
+    /// <summary>Keeps the first <paramref name="maxLines"/> lines and makes room for the ellipsis at the end of the last one.</summary>
+    private static TextEllipsis? Clamp(ShapedParagraph p, List<TextLine> lines, int maxLines, double maxWidth)
+    {
+        lines.RemoveRange(maxLines, lines.Count - maxLines);
+        var last = lines[^1];
+        var run = last.VisibleEnd > last.Start ? p.Runs[p.RunAt(last.VisibleEnd - 1)] : p.DefaultRun;
+        if (run.Inline is not null)
+            run = p.DefaultRun;
+
+        var text = p.DefaultRun.Style.Ellipsis;
+        if (text.Length > 0 && !run.Face.HasGlyph(char.ConvertToUtf32(text, 0)))
+            text = "...";
+        var glyphs = new List<ushort>(text.Length);
+        var codePoints = new List<int>(text.Length);
+        var width = 0.0;
+        for (var i = 0; i < text.Length; i++)
+        {
+            var cp = char.ConvertToUtf32(text, i);
+            if (char.IsHighSurrogate(text[i]))
+                i++;
+            var glyph = run.Face.GetGlyphId(cp);
+            glyphs.Add(glyph);
+            codePoints.Add(cp);
+            width += run.Face.GetAdvance(glyph) * run.Scale + run.LetterSpacing;
+        }
+
+        // Glyphs are removed from the end of the line until the ellipsis fits.
+        var lastIndent = p.DefaultRun.Style.FirstLineIndent is var firstIndent and not 0 && (lines.Count == 1 || lines[^2].IsHardEnd) ? firstIndent : 0;
+        var limit = maxWidth - lastIndent;
+        var end = last.VisibleEnd;
+        var line = MakeLine(p, last.Start, end, hard: true);
+        while (end > last.Start && Overflows(line.Width + width, limit))
+            line = MakeLine(p, last.Start, --end, hard: true);
+        lines[^1] = line with { Width = line.Width + width, End = last.End };
+        return glyphs.Count == 0 ? null : new TextEllipsis(run, [.. glyphs], [.. codePoints], width);
     }
 
     [ThreadStatic]
@@ -251,7 +363,12 @@ internal static class LineBreaker
             }
         }
         if (visibleEnd > start)
+        {
             width -= p.Kern(visibleEnd - 1);
+            // A soft hyphen that ends the line is drawn.
+            if (!hard && visibleEnd == end && (g[visibleEnd - 1].Flags & GlyphFlags.SoftHyphen) != 0)
+                width += p.HyphenAdvance(visibleEnd - 1);
+        }
 
         if (lastRun < 0) // a line made only of spaces / '\n'
         {

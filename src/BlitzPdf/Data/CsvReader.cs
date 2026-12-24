@@ -28,20 +28,24 @@ public sealed class CsvOptions
 /// <summary>CSV per RFC 4180: quotes, "" inside quotes, newlines inside fields, BOM, CRLF/LF.</summary>
 public static class CsvReader
 {
+    /// <summary>Reads a CSV file. The text is UTF-8 unless the file starts with a byte order mark of another Unicode encoding.</summary>
     public static TabularData Read(string path, CsvOptions? options = null)
     {
         using var reader = new StreamReader(path, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
         return Read(reader, options);
     }
 
+    /// <summary>Reads CSV from a stream (UTF-8 unless it starts with a byte order mark), to its end. The stream is left open.</summary>
     public static TabularData Read(Stream stream, CsvOptions? options = null)
     {
         using var reader = new StreamReader(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true, leaveOpen: true);
         return Read(reader, options);
     }
 
+    /// <summary>Reads CSV from a string that holds the text itself (not a path).</summary>
     public static TabularData ReadText(string csv, CsvOptions? options = null) => Read(new StringReader(csv), options);
 
+    /// <summary>Reads CSV from a reader, to its end. The reader is not disposed. Null <paramref name="options"/> = the defaults of <see cref="CsvOptions"/>.</summary>
     public static TabularData Read(TextReader reader, CsvOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(reader);

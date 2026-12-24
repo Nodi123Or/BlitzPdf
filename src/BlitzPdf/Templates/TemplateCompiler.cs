@@ -8,7 +8,7 @@ using BlitzPdf.Text;
 namespace BlitzPdf.Templates;
 
 /// <summary>Where an element is located (determines the allowed children).</summary>
-internal enum ChildContext { Document, Block, Row, Table, Cells, Grid }
+internal enum ChildContext { Document, Block, Row, Table, Cells, Grid, Layers, Decoration }
 
 /// <summary>Compiled document.</summary>
 internal sealed class CompiledDocument
@@ -19,14 +19,24 @@ internal sealed class CompiledDocument
     public required FontLibrary? Fonts { get; init; }
     public required Node[] Children { get; init; }
     public required Dictionary<string, ComponentDefinition> Components { get; init; }
+
+    /// <summary><c>image-dpi</c> and <c>image-quality</c> of &lt;document&gt; (0 = not set).</summary>
+    public int ImageDpi { get; init; }
+    public Images.ImageCompressionQuality ImageQuality { get; init; }
+
+    /// <summary><c>conformance</c>, <c>tagged</c> and <c>outline-from-headings</c> of &lt;document&gt;.</summary>
+    public PdfAConformance PdfA { get; init; }
+    public PdfUAConformance PdfUA { get; init; }
+    public bool Tagged { get; init; }
+    public bool OutlineFromHeadings { get; init; } = true;
 }
 
 /// <summary>XML (<c>*.blitzpdf.xml</c>) → node tree. An unknown element/attribute or an invalid expression produces an error with line and column.</summary>
 internal sealed class TemplateCompiler
 {
-    private static readonly string[] InfoAttributes = ["title", "author", "subject", "keywords", "creator", "producer", "creation-date", "modified-date"];
+    private static readonly string[] InfoAttributes = ["title", "author", "subject", "keywords", "creator", "producer", "creation-date", "modified-date", "language"];
 
-    private static readonly HashSet<string> InlineElements = ["span", "page-number", "total-pages", "br"];
+    private static readonly HashSet<string> InlineElements = ["span", "page-number", "total-pages", "br", "a", "section-page", "inline"];
     private static readonly HashSet<string> ControlElements = ["foreach", "if", "else", "let", "set"];
     private static readonly HashSet<string> PageMargins = ["margin", "margin-top", "margin-right", "margin-bottom", "margin-left", "margin-vertical", "margin-horizontal", "background"];
 
@@ -83,6 +93,12 @@ internal sealed class TemplateCompiler
                 attributes.Remove(a);
             }
         }
+        var imageDpi = Take(attributes, "image-dpi");
+        var imageQuality = Take(attributes, "image-quality");
+        var conformance = Take(attributes, "conformance");
+        var tagged = Take(attributes, "tagged");
+        var outline = Take(attributes, "outline-from-headings");
+        var (pdfA, pdfUA) = conformance is null ? default : CheckConstant(conformance, () => ParseConformance(conformance.Value));
         var textStyle = CompilePatch(attributes, "document", AttributeParsers.TextAttributes);
 
         var children = CompileChildren(root, ChildContext.Document, []);
@@ -94,7 +110,62 @@ internal sealed class TemplateCompiler
             Fonts = _fonts,
             Children = children,
             Components = _components,
+            ImageDpi = imageDpi is null ? 0 : ConstantCount(imageDpi),
+            PdfA = pdfA,
+            PdfUA = pdfUA,
+            Tagged = tagged is not null && CheckConstant(tagged, () => AttributeParsers.Bool(tagged.Value)),
+            OutlineFromHeadings = outline is null || CheckConstant(outline, () => AttributeParsers.Bool(outline.Value)),
+            ImageQuality = imageQuality is null ? Images.ImageCompressionQuality.Best : CheckConstant(imageQuality, () => AttributeParsers.Choice(imageQuality.Value,
+                ("best", Images.ImageCompressionQuality.Best), ("very-high", Images.ImageCompressionQuality.VeryHigh), ("high", Images.ImageCompressionQuality.High),
+                ("medium", Images.ImageCompressionQuality.Medium), ("low", Images.ImageCompressionQuality.Low), ("very-low", Images.ImageCompressionQuality.VeryLow))),
         };
+    }
+
+    /// <summary><c>conformance="pdfa-3b pdfua-1"</c>: at most one PDF/A level and PDF/UA-1, separated by spaces or commas.</summary>
+    private static (PdfAConformance, PdfUAConformance) ParseConformance(string value)
+    {
+        var pdfA = PdfAConformance.None;
+        var pdfUA = PdfUAConformance.None;
+        foreach (var part in value.Split([' ', ',', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            switch (part.ToLowerInvariant().Replace("/", "", StringComparison.Ordinal))
+            {
+                case "pdfa-2b": pdfA = PdfAConformance.PdfA2B; break;
+                case "pdfa-2u": pdfA = PdfAConformance.PdfA2U; break;
+                case "pdfa-2a": pdfA = PdfAConformance.PdfA2A; break;
+                case "pdfa-3b": pdfA = PdfAConformance.PdfA3B; break;
+                case "pdfa-3u": pdfA = PdfAConformance.PdfA3U; break;
+                case "pdfa-3a": pdfA = PdfAConformance.PdfA3A; break;
+                case "pdfua-1": pdfUA = PdfUAConformance.PdfUA1; break;
+                case "none": break;
+                default: throw new FormatException($"expected pdfa-2b, pdfa-2u, pdfa-2a, pdfa-3b, pdfa-3u, pdfa-3a and/or pdfua-1, got '{part}'.");
+            }
+        }
+        return (pdfA, pdfUA);
+    }
+
+    private AttachmentNode CompileAttachment(XElement element)
+    {
+        var a = Attributes(element, "src", "name", "mime", "relationship", "description", "factur-x", "factur-x-version");
+        var src = Required(element, a, "src");
+        var relationship = a.TryGetValue("relationship", out var r)
+            ? CheckConstant(r, () => AttributeParsers.Choice(r.Value, ("unspecified", AttachmentRelationship.Unspecified), ("data", AttachmentRelationship.Data),
+                ("source", AttachmentRelationship.Source), ("alternative", AttachmentRelationship.Alternative), ("supplement", AttachmentRelationship.Supplement)))
+            : (AttachmentRelationship?)null;
+        var profile = a.TryGetValue("factur-x", out var f)
+            ? CheckConstant(f, () => AttributeParsers.Choice(f.Value.Replace(" ", "", StringComparison.Ordinal).Replace("-", "", StringComparison.Ordinal),
+                ("minimum", FacturXProfile.Minimum), ("basicwl", FacturXProfile.BasicWL), ("basic", FacturXProfile.Basic), ("en16931", FacturXProfile.EN16931),
+                ("extended", FacturXProfile.Extended), ("xrechnung", FacturXProfile.XRechnung)))
+            : (FacturXProfile?)null;
+        foreach (var text in element.Nodes())
+            if (text is XElement || text is XText t && !string.IsNullOrWhiteSpace(t.Value))
+                throw Error(element, "<attachment> has no content.");
+        return new AttachmentNode(Location(element), ParseInterpolation(src),
+            a.TryGetValue("name", out var name) ? ParseInterpolation(name) : null,
+            a.TryGetValue("mime", out var mime) ? ParseInterpolation(mime) : null,
+            a.TryGetValue("description", out var description) ? ParseInterpolation(description) : null,
+            relationship, profile,
+            a.TryGetValue("factur-x-version", out var version) ? ParseInterpolation(version) : null);
     }
 
     // ---- Children -----------------------------------------------------------------------------------
@@ -146,7 +217,8 @@ internal sealed class TemplateCompiler
                     "styles" => CompileStyles(element),
                     "component" => CompileComponent(element),
                     "page" => CompilePage(element),
-                    _ => throw Unexpected(element, "allowed in <document>: styles, component, page, foreach, if, let"),
+                    "attachment" => CompileAttachment(element),
+                    _ => throw Unexpected(element, "allowed in <document>: styles, component, page, attachment, foreach, if, let"),
                 };
             case ChildContext.Row:
                 return name == "col" ? CompileCol(element, defaults) : throw Unexpected(element, "only <col> is allowed in <row> (plus foreach/if/let)");
@@ -159,8 +231,27 @@ internal sealed class TemplateCompiler
                         CompileChildren(element, ChildContext.Cells, Gather(element, defaults))),
                     "thead" when context == ChildContext.Table => new CellGroupNode(Location(element), true,
                         CompileChildren(element, ChildContext.Cells, Gather(element, defaults))),
-                    _ => throw Unexpected(element, context == ChildContext.Table ? "allowed in <table>: thead, tr, td" : "only <td> cells are allowed here"),
+                    "tfoot" when context == ChildContext.Table => new CellGroupNode(Location(element), false,
+                        CompileChildren(element, ChildContext.Cells, Gather(element, defaults)), footer: true),
+                    _ => throw Unexpected(element, context == ChildContext.Table ? "allowed in <table>: thead, tfoot, tr, td" : "only <td> cells are allowed here"),
                 };
+            case ChildContext.Layers:
+            {
+                if (name != "layer")
+                    throw Unexpected(element, "only <layer> is allowed in <layers> (plus foreach/if/let)");
+                var attributes = Gather(element, defaults);
+                var primary = Take(attributes, "primary");
+                var specific = TakeSpecific(attributes, "spacing", "text-align");
+                return new LayerNode(Location(element), CompilePatch(attributes, "layer"),
+                    primary is not null && CheckConstant(primary, () => AttributeParsers.Bool(primary.Value)), CompileSlotContent(element, specific));
+            }
+            case ChildContext.Decoration:
+            {
+                if (name is not ("before" or "content" or "after"))
+                    throw Unexpected(element, "allowed in <decoration>: before, content and after");
+                var (patch, content) = CompileSlot(element);
+                return new DecorationPartNode(Location(element), patch, name, content);
+            }
             default:
                 return CompileBlock(element, defaults);
         }
@@ -299,9 +390,16 @@ internal sealed class TemplateCompiler
         var attributes = Gather(element, []);
         var size = Take(attributes, "size");
         var orientation = Take(attributes, "orientation");
+        var settings = new PageSettings
+        {
+            MinSize = Take(attributes, "min-size") is { } minSize ? ParseInterpolation(minSize) : null,
+            MaxSize = Take(attributes, "max-size") is { } maxSize ? ParseInterpolation(maxSize) : null,
+            ContinuousWidth = Take(attributes, "continuous-width") is { } continuous ? ParseInterpolation(continuous) : null,
+            RestartPageNumbers = Take(attributes, "restart-page-numbers") is { } restart && CheckConstant(restart, () => AttributeParsers.Bool(restart.Value)),
+        };
         var patch = CompilePatch(attributes, "page", new HashSet<string>([.. PageMargins, .. AttributeParsers.TextAttributes]));
 
-        (PatchProgram, SlotContent)? header = null, content = null, footer = null;
+        (PatchProgram, SlotContent)? header = null, content = null, footer = null, backdrop = null, foreground = null;
         foreach (var child in element.Nodes())
         {
             if (child is XText text)
@@ -318,12 +416,19 @@ internal sealed class TemplateCompiler
                 case "header" when header is null: header = slot; break;
                 case "content" when content is null: content = slot; break;
                 case "footer" when footer is null: footer = slot; break;
-                case "header" or "content" or "footer": throw Error(e, $"<{e.Name.LocalName}> may appear only once per page.");
-                default: throw Unexpected(e, "allowed in <page>: header, content and footer");
+                case "backdrop" when backdrop is null: backdrop = slot; break;
+                case "foreground" when foreground is null: foreground = slot; break;
+                case "header" or "content" or "footer" or "backdrop" or "foreground": throw Error(e, $"<{e.Name.LocalName}> may appear only once per page.");
+                default: throw Unexpected(e, "allowed in <page>: header, content, footer, backdrop and foreground");
             }
         }
         return new PageNode(Location(element), patch, size is null ? null : ParseInterpolation(size),
-            orientation is null ? null : ParseInterpolation(orientation), header, content, footer);
+            orientation is null ? null : ParseInterpolation(orientation), header, content, footer)
+        {
+            Settings = settings,
+            Backdrop = backdrop,
+            Foreground = foreground,
+        };
     }
 
     private (PatchProgram, SlotContent) CompileSlot(XElement element)
@@ -365,7 +470,8 @@ internal sealed class TemplateCompiler
                     "height" => ImageFit.Height,
                     "area" => ImageFit.Area,
                     "stretch" => ImageFit.Stretch,
-                    _ => throw new FormatException("expected width, height, area or stretch."),
+                    "cover" when name == "image" => ImageFit.Cover,
+                    _ => throw new FormatException(name == "image" ? "expected width, height, area, stretch or cover." : "expected width, height, area or stretch."),
                 });
                 return name == "svg"
                     ? new SvgImageNode(location, patch, ParseInterpolation(src), mode)
@@ -393,8 +499,12 @@ internal sealed class TemplateCompiler
                     if (auto)
                         throw new TemplateException("A table column cannot be 'auto'.", columns.Location);
                 }
+                var extend = Take(attributes, "extend-last-cells");
                 var patch = CompilePatch(attributes, name);
-                return new TableNode(location, patch, specs, CompileChildren(element, ChildContext.Table, []));
+                return new TableNode(location, patch, specs, CompileChildren(element, ChildContext.Table, []))
+                {
+                    ExtendLastCells = extend is not null && CheckConstant(extend, () => AttributeParsers.Bool(extend.Value)),
+                };
             }
             case "grid":
             {
@@ -410,6 +520,8 @@ internal sealed class TemplateCompiler
                 var thickness = Take(attributes, "thickness");
                 var color = Take(attributes, "color");
                 var direction = Take(attributes, "direction");
+                var dash = Take(attributes, "dash");
+                var gradient = Take(attributes, "gradient");
                 var patch = CompilePatch(attributes, name);
                 NoChildren(element);
                 var vertical = direction is not null && CheckConstant(direction, () => direction.Value.Trim().ToLowerInvariant() switch
@@ -419,7 +531,15 @@ internal sealed class TemplateCompiler
                     _ => throw new FormatException("expected horizontal or vertical."),
                 });
                 return new LineNode(location, patch, vertical, thickness is null ? 1 : ConstantNumber(thickness),
-                    color is null ? Color.Black : CheckConstant(color, () => _colors.Parse(color.Value)));
+                    color is null ? Color.Black : CheckConstant(color, () => _colors.Parse(color.Value)))
+                {
+                    Dash = dash is null ? null : CheckConstant(dash, () => AttributeParsers.Dash(dash.Value)),
+                    Gradient = gradient is null ? null : CheckConstant(gradient, () =>
+                    {
+                        var colors = AttributeParsers.Split(gradient.Value).Select(_colors.Parse).ToArray();
+                        return colors.Length >= 2 ? colors : throw new FormatException("expected at least two colors.");
+                    }),
+                };
             }
             case "qr":
             {
@@ -471,8 +591,46 @@ internal sealed class TemplateCompiler
                 return new EmptyNode(location, CompilePatch(attributes, name));
             case "use":
                 return CompileUse(element, attributes);
+            case "layers":
+                return new LayersNode(location, CompilePatch(attributes, name), CompileChildren(element, ChildContext.Layers, []));
+            case "decoration":
+                return new DecorationNode(location, CompilePatch(attributes, name), CompileChildren(element, ChildContext.Decoration, []));
+            case "multi-column":
+            {
+                var columns = Take(attributes, "columns");
+                var spacing = Take(attributes, "column-spacing");
+                var balance = Take(attributes, "balance");
+                var specific = TakeSpecific(attributes, "spacing", "text-align");
+                var patch = CompilePatch(attributes, name);
+                return new MultiColumnNode(location, patch, columns is null ? 2 : ConstantCount(columns), spacing is null ? 0 : ConstantNumber(spacing),
+                    balance is not null && CheckConstant(balance, () => AttributeParsers.Bool(balance.Value)), CompileSlotContent(element, specific));
+            }
+            case "inlined":
+            {
+                var spacing = Take(attributes, "spacing");
+                var horizontal = Take(attributes, "horizontal-spacing");
+                var vertical = Take(attributes, "vertical-spacing");
+                var distribute = Take(attributes, "distribute");
+                var lineAlign = Take(attributes, "line-align");
+                var patch = CompilePatch(attributes, name);
+                var both = spacing is null ? 0 : ConstantNumber(spacing);
+                return new InlinedNode(location, patch, horizontal is null ? both : ConstantNumber(horizontal), vertical is null ? both : ConstantNumber(vertical),
+                    distribute is null ? InlinedAlignment.Left : CheckConstant(distribute, () => AttributeParsers.Choice(distribute.Value,
+                        ("left", InlinedAlignment.Left), ("center", InlinedAlignment.Center), ("right", InlinedAlignment.Right),
+                        ("justify", InlinedAlignment.Justify), ("space-around", InlinedAlignment.SpaceAround))),
+                    lineAlign is null ? VAlign.Top : CheckConstant(lineAlign, () => AttributeParsers.Choice(lineAlign.Value,
+                        ("top", VAlign.Top), ("middle", VAlign.Middle), ("bottom", VAlign.Bottom))),
+                    CompileChildren(element, ChildContext.Block, []));
+            }
+            case "placeholder":
+            {
+                var label = Take(attributes, "label");
+                var patch = CompilePatch(attributes, name);
+                NoChildren(element);
+                return new PlaceholderNode(location, patch, label is null ? null : ParseInterpolation(label));
+            }
             default:
-                throw Unexpected(element, "content elements are: text, box, image, svg, qr, barcode, chart, sparkline, column, row, table, grid, line, page-break, empty, use (plus foreach/if/let/set)");
+                throw Unexpected(element, "content elements are: text, box, image, svg, qr, barcode, chart, sparkline, column, row, table, grid, line, layers, decoration, multi-column, inlined, placeholder, page-break, empty, use (plus foreach/if/let/set)");
         }
     }
 
@@ -754,11 +912,19 @@ internal sealed class TemplateCompiler
     {
         var attributes = Gather(element, defaults);
         var colspan = Take(attributes, "colspan");
+        var rowspan = Take(attributes, "rowspan");
+        var row = Take(attributes, "row");
+        var column = Take(attributes, "column");
         var span = colspan is null ? 1 : ConstantCount(colspan);
-        if (span < 1)
-            throw new TemplateException("colspan must be at least 1.", colspan!.Location);
+        if ((row is null) != (column is null))
+            throw new TemplateException("'row' and 'column' place a cell together: give both (1-based) or neither.", (row ?? column)!.Location);
         var specific = TakeSpecific(attributes, "spacing", "text-align");
-        return new CellNode(Location(element), CompilePatch(attributes, "td"), span, CompileSlotContent(element, specific));
+        return new CellNode(Location(element), CompilePatch(attributes, "td"), span, CompileSlotContent(element, specific))
+        {
+            RowSpan = rowspan is null ? 1 : ConstantCount(rowspan),
+            Row = row is null ? 0 : ConstantCount(row),
+            Column = column is null ? 0 : ConstantCount(column),
+        };
     }
 
     /// <summary>Box content: inline text (if there is text or spans) or elements.</summary>
@@ -798,7 +964,10 @@ internal sealed class TemplateCompiler
         public PatchProgram? Style { get; } = style;
         public InlineKind Kind { get; } = kind;
         public Node? Control { get; } = control;
-        public bool IsText => Control is null && Kind == InlineKind.Text;
+        public bool IsText => Control is null && Kind == InlineKind.Text && Extra is null;
+
+        /// <summary>A link, a number format, a section name or an element in the line.</summary>
+        public InlineExtra? Extra { get; init; }
     }
 
     private Node[] CompileInlineNodes(XElement element)
@@ -831,9 +1000,64 @@ internal sealed class TemplateCompiler
                             break;
                         case "page-number" or "total-pages":
                         {
-                            var style = CompilePatch(Gather(e, []), name, AttributeParsers.TextAttributes);
+                            var attributes = Gather(e, []);
+                            var format = Take(attributes, "format");
+                            var style = CompilePatch(attributes, name, AttributeParsers.TextAttributes);
                             NoChildren(e);
-                            pieces.Add(new InlinePiece("", e, style.IsEmpty ? null : style, name == "page-number" ? InlineKind.PageNumber : InlineKind.TotalPages, null));
+                            pieces.Add(new InlinePiece("", e, style.IsEmpty ? null : style, name == "page-number" ? InlineKind.PageNumber : InlineKind.TotalPages, null)
+                            {
+                                Extra = format is null ? null : new InlineExtra { Format = CheckConstant(format, () => NumberFormat(format.Value)) },
+                            });
+                            break;
+                        }
+                        case "section-page":
+                        {
+                            var attributes = Gather(e, []);
+                            var section = Take(attributes, "section") ?? throw Error(e, "<section-page> requires the 'section' attribute (the name given with section=\"…\").");
+                            var show = Take(attributes, "show");
+                            var format = Take(attributes, "format");
+                            var style = CompilePatch(attributes, name, AttributeParsers.TextAttributes);
+                            NoChildren(e);
+                            var kind = show is null ? InlineKind.SectionBegin : CheckConstant(show, () => AttributeParsers.Choice(show.Value,
+                                ("begin", InlineKind.SectionBegin), ("end", InlineKind.SectionEnd), ("number", InlineKind.SectionPage), ("total", InlineKind.SectionTotal)));
+                            pieces.Add(new InlinePiece("", e, style.IsEmpty ? null : style, kind, null)
+                            {
+                                Extra = new InlineExtra { Target = ParseInterpolation(section), Format = format is null ? null : CheckConstant(format, () => NumberFormat(format.Value)) },
+                            });
+                            break;
+                        }
+                        case "a":
+                        {
+                            var attributes = Gather(e, []);
+                            var href = Take(attributes, "href");
+                            var section = Take(attributes, "section");
+                            if ((href is null) == (section is null))
+                                throw Error(e, "<a> requires either 'href' (a URI) or 'section' (the name of a section of this document).");
+                            var style = CompilePatch(attributes, "a", AttributeParsers.TextAttributes);
+                            if (e.Elements().FirstOrDefault() is { } nested)
+                                throw Error(nested, "<a> may contain only text.");
+                            pieces.Add(new InlinePiece(MarkSoft(string.Concat(e.Nodes().OfType<XText>().Select(t => t.Value))), e, style.IsEmpty ? null : style, InlineKind.Text, null)
+                            {
+                                Extra = new InlineExtra { Target = ParseInterpolation((href ?? section)!), IsSection = section is not null },
+                            });
+                            break;
+                        }
+                        case "inline":
+                        {
+                            var attributes = Gather(e, []);
+                            var align = Take(attributes, "inline-align");
+                            var specific = TakeSpecific(attributes, "spacing", "text-align");
+                            var patch = CompilePatch(attributes, "inline");
+                            pieces.Add(new InlinePiece("", e, null, InlineKind.Element, null)
+                            {
+                                Extra = new InlineExtra
+                                {
+                                    Patch = patch,
+                                    Content = CompileSlotContent(e, specific),
+                                    Alignment = align is null ? InlineAlignment.AboveBaseline : CheckConstant(align, () => AttributeParsers.Choice(align.Value,
+                                        ("baseline", InlineAlignment.AboveBaseline), ("bottom", InlineAlignment.Bottom), ("middle", InlineAlignment.Middle), ("top", InlineAlignment.Top))),
+                                },
+                            });
                             break;
                         }
                         case "foreach":
@@ -859,7 +1083,7 @@ internal sealed class TemplateCompiler
                             pieces.Add(new InlinePiece("", e, null, InlineKind.Text, CompileSet(e)));
                             break;
                         default:
-                            throw Unexpected(e, "allowed in text: span, br, page-number, total-pages (plus foreach/if/let/set)");
+                            throw Unexpected(e, "allowed in text: span, a, br, page-number, total-pages, section-page, inline (plus foreach/if/let/set)");
                     }
                     break;
             }
@@ -872,11 +1096,27 @@ internal sealed class TemplateCompiler
             if (piece.Control is not null)
                 nodes.Add(piece.Control);
             else if (piece.Kind != InlineKind.Text)
-                nodes.Add(new PageCounterNode(LocationOf(piece.Source), piece.Kind, piece.Style));
+                nodes.Add(new PageCounterNode(LocationOf(piece.Source), piece.Kind, piece.Style) { Extra = piece.Extra });
             else if (piece.Text.Length > 0)
-                nodes.Add(new TextRunNode(LocationOf(piece.Source), ParseInterpolation(piece.Text, LocationOf(piece.Source)), piece.Style));
+                nodes.Add(new TextRunNode(LocationOf(piece.Source), ParseInterpolation(piece.Text, LocationOf(piece.Source)), piece.Style) { Extra = piece.Extra });
         }
         return [.. nodes];
+    }
+
+    /// <summary>decimal, roman, ROMAN, letters, LETTERS, or zeros for padding ("000").</summary>
+    private static Func<int, string>? NumberFormat(string value)
+    {
+        var s = value.Trim();
+        return s switch
+        {
+            "" or "decimal" or "1" => null,
+            "roman" or "i" => PageNumberFormat.RomanLower,
+            "ROMAN" or "Roman" or "I" => PageNumberFormat.Roman,
+            "letters" or "a" => PageNumberFormat.LettersLower,
+            "LETTERS" or "Letters" or "A" => PageNumberFormat.Letters,
+            _ when s.All(c => c == '0') => PageNumberFormat.Padded(s.Length),
+            _ => throw new FormatException("expected decimal, roman, ROMAN, letters, LETTERS or zeros such as 000."),
+        };
     }
 
     private static string MarkSoft(string text)

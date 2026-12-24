@@ -224,7 +224,7 @@ static class InvoiceDocument
     {
         var net = invoice.Lines.Sum(l => l.Total);
         var vat = Math.Round(net * 0.2m, 2);
-        box.Row(row =>
+        box.KeepTogether().Row(row =>
         {
             row.Relative().Empty();
             row.Constant(200).Column(column =>
@@ -251,8 +251,8 @@ A few details are worth a closer look:
 
 - **`Header()` and `Cell()` are local functions** that return a styled cell. This is the usual way to give all cells
   the same look and still be able to change each one.
-- **The totals are a row** with an empty relative item, which pushes the block of 200 points to the right edge. A row is
-  never split, so the totals stay together. For other blocks, `KeepTogether()` does the same.
+- **The totals are a row** with an empty relative item, which pushes the block of 200 points to the right edge.
+  `KeepTogether()` moves the whole block to the next page when only a part of it fits at the end of a page.
 - **The culture is explicit.** Numbers and dates are formatted by your code, so pass the culture you want and do not
   depend on the settings of the server.
 - **A long invoice needs no extra code.** With 200 lines the table continues on the next pages, with its header.

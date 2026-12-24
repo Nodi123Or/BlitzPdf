@@ -59,7 +59,7 @@ internal sealed class BorderElement(Element child, double top, double right, dou
 }
 
 /// <summary>Margin (M*), padding (P*) and border (B*) of a box: top, right, bottom, left.</summary>
-internal sealed class BoxEdges
+internal class BoxEdges
 {
     /// <summary>All zero; never modified.</summary>
     public static readonly BoxEdges None = new();
@@ -68,6 +68,109 @@ internal sealed class BoxEdges
     public double PT, PR, PB, PL;
     public double BT, BR, BB, BL;
     public Color BorderColor = Color.Black;
+
+    /// <summary>
+    /// Rounded corners, gradients, shadow, border alignment: rare, so they live in <see cref="FancyBoxEdges"/>
+    /// (a box per table cell stays small).
+    /// </summary>
+    public virtual BoxLook? Look => null;
+
+    public double RTL => Look?.RTL ?? 0;
+    public double RTR => Look?.RTR ?? 0;
+    public double RBR => Look?.RBR ?? 0;
+    public double RBL => Look?.RBL ?? 0;
+    public BorderAlignment BorderAlign => Look?.BorderAlign ?? BorderAlignment.Middle;
+    public LinearGradient? BackgroundGradient => Look?.BackgroundGradient;
+    public LinearGradient? BorderGradient => Look?.BorderGradient;
+    public BoxShadow? Shadow => Look?.Shadow;
+
+    public bool HasRadius => Look is { } l && (l.RTL != 0 || l.RTR != 0 || l.RBR != 0 || l.RBL != 0);
+
+    /// <summary>Anything beyond plain rectangles of one color (drawn by the slower, general path).</summary>
+    public bool IsFancy => Look is { } l && (HasRadius || l.BorderAlign != BorderAlignment.Middle || l.BackgroundGradient is not null || l.BorderGradient is not null || l.Shadow is not null);
+}
+
+/// <summary>The rarely used parts of a box's appearance (see <see cref="BoxEdges.Look"/>).</summary>
+/// <summary>Edges of a box that also has a <see cref="BoxLook"/>.</summary>
+internal sealed class FancyBoxEdges : BoxEdges
+{
+    public FancyBoxEdges(BoxEdges? plain)
+    {
+        if (plain is null)
+            return;
+        (MT, MR, MB, ML) = (plain.MT, plain.MR, plain.MB, plain.ML);
+        (PT, PR, PB, PL) = (plain.PT, plain.PR, plain.PB, plain.PL);
+        (BT, BR, BB, BL) = (plain.BT, plain.BR, plain.BB, plain.BL);
+        BorderColor = plain.BorderColor;
+    }
+
+    public override BoxLook Look { get; } = new();
+}
+
+internal sealed class BoxLook
+{
+    /// <summary>Corner radii: top left, top right, bottom right, bottom left.</summary>
+    public double RTL, RTR, RBR, RBL;
+    public BorderAlignment BorderAlign;
+    public LinearGradient? BackgroundGradient;
+    public LinearGradient? BorderGradient;
+    public BoxShadow? Shadow;
+}
+
+/// <summary>Colors spread evenly along a line at an angle (0° = left to right, 90° = top to bottom).</summary>
+internal sealed class LinearGradient(double angle, Color[] colors)
+{
+    public double Angle { get; } = angle;
+    public Color[] Colors { get; } = colors;
+
+    private string? _shading;
+
+    /// <summary>A shading along the x axis from 0 to 1; <see cref="Paint"/> maps it onto a box.</summary>
+    private string Shading
+    {
+        get
+        {
+            if (_shading is not null)
+                return _shading;
+            var sb = new System.Text.StringBuilder("<</ShadingType 2/ColorSpace/DeviceRGB/Coords[0 0 1 0]/Function ");
+            if (Colors.Length == 2)
+            {
+                sb.Append($"<</FunctionType 2/Domain[0 1]/C0[{Rgb(Colors[0])}]/C1[{Rgb(Colors[1])}]/N 1>>");
+            }
+            else
+            {
+                sb.Append("<</FunctionType 3/Domain[0 1]/Functions[");
+                for (var i = 0; i + 1 < Colors.Length; i++)
+                    sb.Append($"<</FunctionType 2/Domain[0 1]/C0[{Rgb(Colors[i])}]/C1[{Rgb(Colors[i + 1])}]/N 1>>");
+                sb.Append("]/Bounds[");
+                for (var i = 1; i < Colors.Length - 1; i++)
+                    sb.Append(System.Globalization.CultureInfo.InvariantCulture, $"{(i > 1 ? " " : "")}{(double)i / (Colors.Length - 1):0.####}");
+                sb.Append("]/Encode[");
+                for (var i = 0; i < Colors.Length - 1; i++)
+                    sb.Append(i > 0 ? " 0 1" : "0 1");
+                sb.Append("]>>");
+            }
+            sb.Append("/Extend[true true]>>");
+            return _shading = sb.ToString();
+
+            static string Rgb(Color c) => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{c.R / 255.0:0.###} {c.G / 255.0:0.###} {c.B / 255.0:0.###}");
+        }
+    }
+
+    /// <summary>Paints the gradient of the box (x, y, width, height) over the current clip. Call between q and Q, after clipping.</summary>
+    public void Paint(DrawContext context, double x, double y, double width, double height)
+    {
+        var radians = Angle * Math.PI / 180;
+        var (cos, sin) = (Math.Cos(radians), Math.Sin(radians));
+        // The gradient line goes through the center and is as long as the box seen along the angle (as in CSS).
+        var length = Math.Abs(width * cos) + Math.Abs(height * sin);
+        if (length <= 0)
+            return;
+        var startX = x + width / 2 - length / 2 * cos;
+        var startY = y + height / 2 - length / 2 * sin;
+        context.Canvas.Transform(length * cos, length * sin, -length * sin, length * cos, startX, startY);
+        context.Canvas.PaintShading(context.Document.GetShading(Shading));
+    }
 }
 
 /// <summary>
@@ -128,6 +231,11 @@ internal sealed class BoxElement(Element child, BoxEdges edges, Color? backgroun
             width = width - e.ML - e.MR;
             height = height - e.MT - e.MB;
         }
+        if (edges is FancyBoxEdges)
+        {
+            DrawFancy(context, x, y, width, height);
+            return;
+        }
         if (_hasBackground)
             context.Canvas.FillRectangle(x, y, width, height, _background);
 
@@ -146,9 +254,137 @@ internal sealed class BoxElement(Element child, BoxEdges edges, Color? backgroun
             if (e.BR > 0) c.FillRectangle(x + width - e.BR / 2, y - e.BT / 2, e.BR, height + (e.BT + e.BB) / 2, color);
         }
     }
+
+    /// <summary>Rounded corners, gradients, shadow and border alignment: paths instead of plain rectangles.</summary>
+    private void DrawFancy(DrawContext context, double x, double y, double width, double height)
+    {
+        var e = edges;
+        var c = context.Canvas;
+        var limit = Math.Min(width, height) / 2;
+        double tl = Math.Min(e.RTL, limit), tr = Math.Min(e.RTR, limit), br = Math.Min(e.RBR, limit), bl = Math.Min(e.RBL, limit);
+        var rounded = e.HasRadius;
+
+        if (e.Shadow is { } shadow)
+            DrawShadow(c, shadow, x, y, width, height, tl, tr, br, bl);
+
+        if (e.BackgroundGradient is { } gradient)
+        {
+            c.SaveState();
+            c.RoundedRectangle(x, y, width, height, tl, tr, br, bl);
+            c.Clip();
+            gradient.Paint(context, x, y, width, height);
+            c.RestoreState();
+        }
+        else if (_hasBackground)
+        {
+            if (rounded)
+            {
+                c.SetFillColor(_background);
+                c.RoundedRectangle(x, y, width, height, tl, tr, br, bl);
+                c.Fill();
+            }
+            else
+            {
+                c.FillRectangle(x, y, width, height, _background);
+            }
+        }
+
+        if (rounded)
+        {
+            // Content does not paint outside the rounded corners.
+            c.SaveState();
+            c.RoundedRectangle(x, y, width, height, tl, tr, br, bl);
+            c.Clip();
+        }
+        if (padding)
+            Child.Draw(context, x + e.PL, y + e.PT, width - e.PL - e.PR, height - e.PT - e.PB);
+        else
+            Child.Draw(context, x, y, width, height);
+        if (rounded)
+            c.RestoreState();
+
+        if (!border)
+            return;
+        // How much of each border lies outside the box: half by default, none or all with an alignment.
+        var outside = e.BorderAlign switch { BorderAlignment.Inside => 0.0, BorderAlignment.Outside => 1.0, _ => 0.5 };
+        var inside = 1 - outside;
+        double ox = x - e.BL * outside, oy = y - e.BT * outside;
+        double ow = width + (e.BL + e.BR) * outside, oh = height + (e.BT + e.BB) * outside;
+        double ix = x + e.BL * inside, iy = y + e.BT * inside;
+        double iw = width - (e.BL + e.BR) * inside, ih = height - (e.BT + e.BB) * inside;
+        var borderGradient = e.BorderGradient;
+        if (borderGradient is not null)
+            c.SaveState();
+        else
+            c.SetFillColor(e.BorderColor);
+        c.RoundedRectangle(ox, oy, ow, oh,
+            Outer(tl, e.BT, e.BL), Outer(tr, e.BT, e.BR), Outer(br, e.BB, e.BR), Outer(bl, e.BB, e.BL));
+        if (iw > 0 && ih > 0)
+            c.RoundedRectangle(ix, iy, iw, ih,
+                Inner(tl, e.BT, e.BL), Inner(tr, e.BT, e.BR), Inner(br, e.BB, e.BR), Inner(bl, e.BB, e.BL));
+        if (borderGradient is not null)
+        {
+            c.ClipEvenOdd();
+            borderGradient.Paint(context, ox, oy, ow, oh);
+            c.RestoreState();
+        }
+        else
+        {
+            c.FillEvenOdd();
+        }
+
+        double Outer(double radius, double a, double b) => radius <= 0 ? 0 : radius + Math.Max(a, b) * outside;
+        double Inner(double radius, double a, double b) => Math.Max(0, radius - Math.Max(a, b) * inside);
+    }
+
+    private static void DrawShadow(Pdf.ContentStream c, BoxShadow shadow, double x, double y, double width, double height,
+        double tl, double tr, double br, double bl)
+    {
+        var color = shadow.Color;
+        if (color.A == 0)
+            return;
+        x += shadow.OffsetX - shadow.Spread;
+        y += shadow.OffsetY - shadow.Spread;
+        width += 2 * shadow.Spread;
+        height += 2 * shadow.Spread;
+        if (width <= 0 || height <= 0)
+            return;
+        double Grow(double radius, double by) => radius <= 0 && by <= 0 ? 0 : Math.Max(0, radius + shadow.Spread + by);
+
+        if (shadow.Blur <= 0)
+        {
+            c.SetFillColor(color);
+            c.RoundedRectangle(x, y, width, height, Grow(tl, 0), Grow(tr, 0), Grow(br, 0), Grow(bl, 0));
+            c.Fill();
+            return;
+        }
+
+        // The blur is approximated by nested shapes of low opacity, from the outer edge of the blur inwards;
+        // together they reach the shadow's opacity where the blur ends.
+        var steps = (int)Math.Clamp(Math.Ceiling(shadow.Blur * 1.5), 8, 28);
+        var target = color.A / 255.0;
+        var previous = 0.0;
+        for (var i = 1; i <= steps; i++)
+        {
+            var t = (double)i / steps;
+            var coverage = target * t * t * (3 - 2 * t); // smooth step: close to the profile of a Gaussian blur
+            var alpha = previous >= 1 ? 0 : 1 - (1 - coverage) / (1 - previous);
+            previous = coverage;
+            var grow = shadow.Blur * (1 - 2 * (i - 0.5) / steps);
+            double w = width + 2 * grow, h = height + 2 * grow;
+            if (w <= 0 || h <= 0 || alpha <= 0)
+                continue;
+            c.SetFillColor(color.WithAlpha(Math.Clamp(alpha, 0, 1)));
+            var r = Math.Min(w, h) / 2;
+            c.RoundedRectangle(x - grow, y - grow, w, h,
+                Math.Min(r, Grow(tl, grow + shadow.Blur / 2)), Math.Min(r, Grow(tr, grow + shadow.Blur / 2)),
+                Math.Min(r, Grow(br, grow + shadow.Blur / 2)), Math.Min(r, Grow(bl, grow + shadow.Blur / 2)));
+            c.Fill();
+        }
+    }
 }
 
-internal enum HorizontalAlignment : byte { Left, Center, Right }
+internal enum HorizontalAlignment : byte { Left, Center, Right, Start, End }
 
 internal enum VerticalAlignment : byte { Top, Middle, Bottom }
 
@@ -167,6 +403,8 @@ internal sealed class AlignmentElement : ContainerElement
             {
                 HorizontalAlignment.Center => TextAlignment.Center,
                 HorizontalAlignment.Right => TextAlignment.Right,
+                HorizontalAlignment.Start => TextAlignment.Start,
+                HorizontalAlignment.End => TextAlignment.End,
                 _ => TextAlignment.Left,
             });
     }
@@ -202,7 +440,10 @@ internal sealed class AlignmentElement : ContainerElement
 
         var childWidth = horizontal is null ? width : plan.Width;
         var childHeight = vertical is null ? height : plan.Height;
-        var dx = horizontal switch
+        var side = horizontal;
+        if (side >= HorizontalAlignment.Start)
+            side = (side == HorizontalAlignment.Start) != context.Page.RightToLeft ? HorizontalAlignment.Left : HorizontalAlignment.Right;
+        var dx = side switch
         {
             HorizontalAlignment.Center => (width - childWidth) / 2,
             HorizontalAlignment.Right => width - childWidth,
@@ -219,19 +460,26 @@ internal sealed class AlignmentElement : ContainerElement
 }
 
 /// <summary>Size constraints (fixed, minimum, maximum width/height).</summary>
-internal sealed class ConstrainedElement(Element child) : ContainerElement(child)
+internal class ConstrainedElement(Element child) : ContainerElement(child)
 {
     public double? MinWidth { get; init; }
     public double? MaxWidth { get; init; }
     public double? MinHeight { get; init; }
     public double? MaxHeight { get; init; }
 
+    /// <summary>The height is fixed (<see cref="Box.Height"/>): content that does not fit in it is an error, not a page break.</summary>
+    public virtual bool FixedHeight => false;
+
     public override SpacePlan Measure(PageContext page, double width, double height)
     {
-        if (MinWidth > width || MinHeight > height)
+        if (MinWidth > width + 1e-3 || MinHeight > height + 1e-3)
             return SpacePlan.Wrap;
 
         var plan = Child.Measure(page, Math.Min(width, MaxWidth ?? width), Math.Min(height, MaxHeight ?? height));
+        if (FixedHeight && plan.Kind != PlanKind.Full && !(MinWidth > width))
+            throw new LayoutException(
+                $"Content does not fit in the fixed height of {MaxHeight:0.##} pt (width {Math.Min(width, MaxWidth ?? width):0.##} pt), page {page.PageNumber}. " +
+                "Use MinHeight for \"at least this high\", or MaxHeight to let the content continue on the next page.");
         if (plan.IsWrap)
             return plan;
 
@@ -246,14 +494,31 @@ internal sealed class ConstrainedElement(Element child) : ContainerElement(child
         Child.Draw(context, x, y, Math.Min(width, MaxWidth ?? width), Math.Min(height, MaxHeight ?? height));
 }
 
+/// <summary>A <see cref="ConstrainedElement"/> with a fixed height (a class of its own keeps the common one small).</summary>
+internal sealed class FixedHeightElement(Element child) : ConstrainedElement(child)
+{
+    public override bool FixedHeight => true;
+}
+
 /// <summary>Clickable link over the child's area.</summary>
-internal sealed class HyperlinkElement(Element child, string uri) : ContainerElement(child)
+internal sealed class HyperlinkElement(Element child, string uri, bool isInternal = false) : ContainerElement(child)
 {
     public override void Draw(DrawContext context, double x, double y, double width, double height)
     {
         // The link covers the whole allocated space (in a table: the full row height without padding).
-        Child.Draw(context, x, y, width, height);
-        context.AddLink(x, y, width, height, uri);
+        if (context.Document.Tags is { } tags && tags.CanTag(context.IsDryRun, context.PdfPage))
+        {
+            // Tagged PDF: the content and the annotation belong to one Link element.
+            var previous = tags.Current;
+            var link = previous is { Type: "Link" } ? previous : tags.NewNode("Link");
+            tags.Current = link;
+            Child.Draw(context, x, y, width, height);
+            tags.Current = previous;
+            tags.PendingLink = link;
+        }
+        else
+            Child.Draw(context, x, y, width, height);
+        context.AddLink(x, y, width, height, uri, isInternal);
     }
 }
 
@@ -267,8 +532,56 @@ internal sealed class ShowEntireElement(Element child) : ContainerElement(child)
     }
 }
 
+/// <summary>
+/// The child stays on one page when it can: it moves to the next page instead of being split. Only content that does
+/// not fit on an empty page either is split (<see cref="PageContext.Relaxed"/>).
+/// </summary>
+internal sealed class KeepTogetherElement(Element child) : ContainerElement(child)
+{
+    private bool _started;
+
+    public override SpacePlan Measure(PageContext page, double width, double height)
+    {
+        var plan = Child.Measure(page, width, height);
+        return plan.Kind == PlanKind.Full || _started || page.Relaxed ? plan : SpacePlan.Wrap;
+    }
+
+    public override void Draw(DrawContext context, double x, double y, double width, double height)
+    {
+        _started = true;
+        Child.Draw(context, x, y, width, height);
+    }
+
+    public override void Reset()
+    {
+        _started = false;
+        Child.Reset();
+    }
+
+    private sealed record State(bool Started, object? Child);
+
+    public override object? Snapshot() => new State(_started, Child.Snapshot());
+
+    public override void Rollback(object? state)
+    {
+        var s = (State)state!;
+        _started = s.Started;
+        Child.Rollback(s.Child);
+    }
+}
+
+/// <summary>A page break before the child unless at least <paramref name="minHeight"/> of it fits here.</summary>
+internal sealed class EnsureSpaceElement(Element child, double minHeight) : ContainerElement(child)
+{
+    public override SpacePlan Measure(PageContext page, double width, double height)
+    {
+        var plan = Child.Measure(page, width, height);
+        return plan.Kind == PlanKind.Partial && height < minHeight - 1e-3 && !page.Relaxed ? SpacePlan.Wrap : plan;
+    }
+}
+
 /// <summary>Horizontal (or vertical) line of the given thickness.</summary>
-internal sealed class LineElement(bool horizontal, double thickness, Color color) : Element
+internal sealed class LineElement(bool horizontal, double thickness, Color color, double[]? dash = null, LinearGradient? gradient = null) : Element
 {
     public override SpacePlan Measure(PageContext page, double width, double height) =>
         horizontal
@@ -277,7 +590,9 @@ internal sealed class LineElement(bool horizontal, double thickness, Color color
 
     public override void Draw(DrawContext context, double x, double y, double width, double height)
     {
-        if (horizontal)
+        if (dash is not null || gradient is not null)
+            DrawStyled(context, x, y, width, height);
+        else if (horizontal)
             context.Canvas.StrokeLine(x, y + thickness / 2, x + width, y + thickness / 2, thickness, color);
         else
             context.Canvas.StrokeLine(x + thickness / 2, y, x + thickness / 2, y + height, thickness, color);
@@ -285,6 +600,51 @@ internal sealed class LineElement(bool horizontal, double thickness, Color color
     }
 
     public override void Reset() => ResetDrawn();
+
+    private void DrawStyled(DrawContext context, double x, double y, double width, double height)
+    {
+        var c = context.Canvas;
+        c.SaveState();
+        var (x1, y1, x2, y2) = horizontal
+            ? (x, y + thickness / 2, x + width, y + thickness / 2)
+            : (x + thickness / 2, y, x + thickness / 2, y + height);
+        if (gradient is null)
+        {
+            c.SetDash(dash);
+            c.StrokeLine(x1, y1, x2, y2, thickness, color);
+        }
+        else
+        {
+            // The line (or its dashes) as a clip, filled with the gradient.
+            var (lw, lh) = horizontal ? (width, thickness) : (thickness, height);
+            if (dash is { Length: > 0 })
+            {
+                var length = horizontal ? width : height;
+                var total = 0.0;
+                foreach (var d in dash)
+                    total += d;
+                var position = 0.0;
+                for (var i = 0; total > 0 && position < length; i++)
+                {
+                    var piece = Math.Min(dash[i % dash.Length], length - position);
+                    // Odd pieces are gaps; an odd number of values repeats with the roles swapped, as in PDF.
+                    if (i % 2 == 0 && piece > 0)
+                    {
+                        if (horizontal) c.Rectangle(x + position, y, piece, thickness);
+                        else c.Rectangle(x, y + position, thickness, piece);
+                    }
+                    position += dash[i % dash.Length];
+                }
+            }
+            else
+            {
+                c.Rectangle(x, y, lw, lh);
+            }
+            c.Clip();
+            gradient.Paint(context, x, y, lw, lh);
+        }
+        c.RestoreState();
+    }
 }
 
 /// <summary>Explicit page break: on first draw it takes up the rest of the page.</summary>
@@ -293,7 +653,7 @@ internal sealed class PageBreakElement : Element
     private bool _broken;
 
     public override SpacePlan Measure(PageContext page, double width, double height) =>
-        _broken ? SpacePlan.Full(0, 0) : SpacePlan.Partial(0, height);
+        _broken || double.IsInfinity(height) ? SpacePlan.Full(0, 0) : SpacePlan.Partial(0, height);
 
     public override void Draw(DrawContext context, double x, double y, double width, double height)
     {
@@ -308,6 +668,15 @@ internal sealed class PageBreakElement : Element
     {
         _broken = false;
         ResetDrawn();
+    }
+
+    public override object? Snapshot() => (_broken ? 1 : 0) | (DrawnOnce ? 2 : 0);
+
+    public override void Rollback(object? state)
+    {
+        var bits = state is int value ? value : 0;
+        _broken = (bits & 1) != 0;
+        DrawnOnce = (bits & 2) != 0;
     }
 }
 
@@ -325,6 +694,9 @@ internal enum ImageScaling : byte
 
     /// <summary>Stretch to fill the whole space (aspect ratio not preserved).</summary>
     Resize,
+
+    /// <summary>Fill the whole space preserving the aspect ratio; what does not fit is cut off (centered).</summary>
+    Cover,
 }
 
 /// <summary>Image; not split across pages.</summary>
@@ -340,9 +712,23 @@ internal sealed class ImageElement(Images.Image image, ImageScaling scaling = Im
 
     public override void Draw(DrawContext context, double x, double y, double width, double height)
     {
-        var (w, h) = Size(width, height);
-        var resource = context.Document.GetImage(image);
-        context.Canvas.DrawImage(resource, x, y, w, h);
+        if (scaling == ImageScaling.Cover && !double.IsInfinity(height))
+        {
+            var ratio = image.AspectRatio;
+            var (cw, ch) = width / ratio >= height ? (width, width / ratio) : (height * ratio, height);
+            var resource = context.Document.GetImage(image, cw, ch);
+            var c = context.Canvas;
+            c.SaveState();
+            c.Rectangle(x, y, width, height);
+            c.Clip();
+            c.DrawImage(resource, x + (width - cw) / 2, y + (height - ch) / 2, cw, ch);
+            c.RestoreState();
+        }
+        else
+        {
+            var (w, h) = Size(width, height);
+            context.Canvas.DrawImage(context.Document.GetImage(image, w, h), x, y, w, h);
+        }
         MarkDrawn();
     }
 
@@ -370,9 +756,9 @@ internal sealed class BookmarkElement(Element child, string title, int level) : 
 
     public override void Draw(DrawContext context, double x, double y, double width, double height)
     {
-        if (!_added && context.PdfPage is { } page)
+        if (!_added && !context.IsDryRun && context.PdfPage is { } page)
         {
-            context.Document.AddBookmark(title, level, page, context.PageHeight - y);
+            context.Document.AddBookmark(title, level, page, context.PageHeight - context.ToPage(x, y, 0, 0).Y);
             _added = true;
         }
         Child.Draw(context, x, y, width, height);
@@ -383,4 +769,6 @@ internal sealed class BookmarkElement(Element child, string title, int level) : 
         _added = false;
         base.Reset();
     }
+
+    // A bookmark is added only by a real drawing (a trial run has no page), so _added needs no snapshot.
 }

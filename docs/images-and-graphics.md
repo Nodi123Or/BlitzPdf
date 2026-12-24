@@ -2,6 +2,8 @@
 
 - [Images](#images)
 - [Fitting an image into a box](#fitting-an-image-into-a-box)
+- [Smaller files with large images](#smaller-files-with-large-images)
+- [An image made for its space](#an-image-made-for-its-space)
 - [SVG](#svg)
 - [Lines](#lines)
 - [QR codes](#qr-codes)
@@ -33,8 +35,15 @@ document.AddPage(PageSize.A5.Landscape(), 30, page => page.Content.Column(column
 
 ![A logo and two photos](images/images.png)
 
-JPEG files (baseline and progressive; gray, RGB and CMYK) go into the PDF unchanged. PNG files of all kinds work,
-including transparency. Other formats, such as WebP and GIF, must be converted first.
+| Format | |
+|---|---|
+| JPEG | Baseline and progressive; gray, RGB and CMYK. The file goes into the PDF unchanged. |
+| PNG | All kinds, including transparency. |
+| WebP | Lossy and lossless, with transparency. Of an animation, the first frame is used. |
+| BMP | Windows bitmaps. |
+
+WebP and BMP pictures are decoded and stored without loss. Other formats, such as GIF and TIFF, must be converted
+first. `image.Format`, `image.Width` and `image.Height` tell what was loaded.
 
 **Load an image once and reuse the instance**, for example in a static field. An instance is thread-safe, prepared only
 once, and stored only once in a document that shows it many times. An unsupported or damaged
@@ -51,21 +60,71 @@ The image takes the full width of its box, and its height follows. The second ar
 | `Height` | Full height of the box. |
 | `Area` | As large as possible inside the box. **Use this when the box has a fixed height.** |
 | `Stretch` | Exactly the size of the box, without keeping the proportions. |
+| `Cover` | Fills the whole box and keeps the proportions. What sticks out is cut off. |
 
-<!-- snippet kind=fragment image=image-fit.png -->
+<!-- snippet kind=fragment image=image-fit.png width=520 -->
 ```csharp
 container.Row(row =>
 {
     row.Spacing = 10;
-    foreach (var fit in new[] { ImageFit.Height, ImageFit.Area, ImageFit.Stretch })
+    foreach (var fit in new[] { ImageFit.Height, ImageFit.Area, ImageFit.Stretch, ImageFit.Cover })
         row.Relative().Height(60).Background("#EEF3F8").Image(photo, fit);
 });
 ```
 
-![Height, Area and Stretch](images/image-fit.png)
+![Height, Area, Stretch and Cover](images/image-fit.png)
 
 `Width` in a box that is too low, and `Height` in one that is too narrow, do not fit and cause a `LayoutException`.
-`Area` always fits.
+`Area`, `Stretch` and `Cover` always fit.
+
+## Smaller files with large images
+
+A photo from a camera has far more pixels than a page needs. Two settings make the PDF smaller:
+
+<!-- snippet kind=program -->
+```csharp
+using BlitzPdf;
+using BlitzPdf.Images;
+
+var photo = Image.FromFile("photo.png");
+
+var document = new PdfDocument
+{
+    ImageRasterDpi = 150,                                       // for all images of the document
+    ImageCompressionQuality = ImageCompressionQuality.High,
+};
+document.AddPage(page => page.Content.Column(column =>
+{
+    column.Spacing = 10;
+    column.Item().Width(200).Image(photo);
+    column.Item().Width(200).Image(photo.WithRasterDpi(300).WithCompressionQuality(ImageCompressionQuality.Best));   // for one image
+}));
+```
+
+| Setting | |
+|---|---|
+| `document.ImageRasterDpi`, `image.WithRasterDpi(dpi)` | An image that is shown smaller than its pixels allow is stored scaled down to this resolution (pixels per inch). 150 is enough for screens, 300 for print. 0 is "as it is", which is the default. |
+| `document.ImageCompressionQuality`, `image.WithCompressionQuality(quality)` | `Best` (the default) stores images without loss. `VeryHigh`, `High`, `Medium`, `Low` and `VeryLow` store the color as JPEG with quality 90, 75, 50, 25 and 10. `WithCompressionQuality(80)` takes the JPEG quality as a number from 1 to 100. |
+
+- The setting of an image wins over the one of the document. `WithRasterDpi(0)` keeps one image at full resolution.
+- `With...` returns a new `Image` that shares its data with the original, so calling it is cheap.
+- An image is never made larger, and a copy is used only when it is really smaller than the original.
+- A JPEG file is not compressed again only to change its quality. Transparency is always kept without loss.
+- The same image at two sizes is stored once for each size.
+
+## An image made for its space
+
+When a picture is produced by code (a map, a chart from another library), it is best made in exactly the size that
+it gets on the page. Pass a function instead of an image. It gets the size of the box in points and returns the image,
+or `null` for nothing:
+
+<!-- snippet kind=none -->
+```csharp
+container.Height(200).Image(size => Image.FromBytes(RenderMap(width: size.Width * 4, height: size.Height * 4)));
+container.Height(200).Svg(size => RenderChartAsSvg(size.Width, size.Height));
+```
+
+The picture fills the box, so give the box a size. `Svg` takes a function that returns SVG markup.
 
 ## SVG
 
@@ -123,6 +182,24 @@ container.Column(column =>
 ![Horizontal and vertical lines](images/lines.png)
 
 A horizontal line is as wide as its box and a vertical one as high. For a line along a box, a border is simpler.
+
+A line can be dashed, or change its color along its length:
+
+<!-- snippet kind=fragment image=lines-dashed.png -->
+```csharp
+container.Column(column =>
+{
+    column.Spacing = 10;
+    column.Item().LineHorizontal(1, dash: [4, 2]);
+    column.Item().LineHorizontal(2, Color.FromHex("#1F4E79"), [1, 3]);
+    column.Item().LineHorizontal(3, [Colors.Blue.Medium, Colors.Pink.Medium, Colors.Orange.Medium]);
+});
+```
+
+![A dashed, a dotted and a gradient line](images/lines-dashed.png)
+
+`dash` has the lengths of dashes and gaps in points: `[4, 2]` is 4 points of line and 2 points of gap. A gradient
+needs at least two colors, and `LineVertical` has the same arguments.
 
 ## QR codes
 

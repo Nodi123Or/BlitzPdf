@@ -28,6 +28,8 @@ internal static class TextShaper
         var runStart = 0; // first glyph of the current run
         var count = 0;
         GlyphRun? defaultRun = null;
+        var anyBackground = false;
+        var breakAnywhere = false;
 
         for (var s = 0; s < spans.Length; s++)
         {
@@ -35,10 +37,27 @@ internal static class TextShaper
             var style = span.Style;
             var primary = library.Get(style.FontFamily, style.FontWeight, style.Italic);
             defaultRun ??= RunFor(primary, style);
+            anyBackground |= style.BackgroundColor is not null;
+            // Asked-for OpenType features and right-to-left text are shaped by the full engine.
+            if (style.FontFeatures is not null || style.Direction == TextDirection.RightToLeft)
+                return Complex(spans, library, runs);
+
+            if (span.Inline is { } inline)
+            {
+                // One "glyph" as wide as the element, in a run of its own.
+                runs.Add(new GlyphRun(primary, style, inline, inline.Width, inline.Height));
+                runStarts.Add(count);
+                runStart = count;
+                if (count == glyphs.Length)
+                    Array.Resize(ref glyphs, count + 8);
+                glyphs[count++] = new ShapedGlyph(0xFFFC, GlyphFlags.None, 0);
+                continue;
+            }
 
             GlyphRun? run = null;
             var text = span.Text;
             var ascii = primary.AsciiGlyphs;
+            var spanStart = count;
 
             for (var i = 0; i < text.Length; i++)
             {
@@ -51,7 +70,7 @@ internal static class TextShaper
                     if (g != 0)
                     {
                         ref var previous = ref glyphs[count - 1]; // run != null, so there is a previous glyph
-                        if (count > runStart && (previous.Flags & GlyphFlags.Newline) == 0)
+                        if (count > runStart && (previous.Flags & (GlyphFlags.Newline | GlyphFlags.SoftHyphen)) == 0)
                             previous.KernUnits = checked((short)primary.GetKerning(previous.Glyph, g));
                         glyphs[count++] = new ShapedGlyph(c, c == ' ' ? GlyphFlags.Space : GlyphFlags.None, g);
                         continue;
@@ -72,15 +91,34 @@ internal static class TextShaper
                 if (c == '\t')
                     cp = ' ';
 
+                if (cp == 0x00AD)
+                {
+                    // Soft hyphen: no width and not drawn, unless the line breaks after it (LineBreaker, TextRenderer).
+                    run ??= StartRun(primary);
+                    var hyphen = run.Face.GetGlyphId('-');
+                    if (hyphen == 0)
+                        hyphen = run.Face.GetGlyphId(0x2010);
+                    glyphs[count++] = new ShapedGlyph(0x00AD, GlyphFlags.SoftHyphen | GlyphFlags.BreakAfter, hyphen);
+                    continue;
+                }
+
+                // Scripts that join, reorder or run right to left (never reached by Latin, Greek or Cyrillic text).
+                if (cp >= 0x0590 && ComplexTextShaper.IsComplex(cp))
+                    return Complex(spans, library, runs);
+
                 var face = primary;
                 var glyph = primary.GetGlyphId(cp);
                 if (glyph == 0 && !IsIgnorable(cp))
                 {
-                    var fallback = library.FindFallback(cp, style.FontWeight, style.Italic);
+                    var fallback = FindFallback(library, style, cp);
                     if (fallback is not null)
                     {
                         face = fallback;
                         glyph = fallback.GetGlyphId(cp);
+                    }
+                    else if (library.ThrowOnMissingGlyphs)
+                    {
+                        throw new MissingGlyphException(cp, primary.FamilyName);
                     }
                 }
 
@@ -91,7 +129,7 @@ internal static class TextShaper
                 if (count > runStart)
                 {
                     ref var prev = ref glyphs[count - 1];
-                    if ((prev.Flags & GlyphFlags.Newline) == 0)
+                    if ((prev.Flags & (GlyphFlags.Newline | GlyphFlags.SoftHyphen)) == 0)
                     {
                         var units = face.GetKerning(prev.Glyph, glyph);
                         if (units != 0)
@@ -108,26 +146,34 @@ internal static class TextShaper
                 };
             }
 
+            if (style.BreakAnywhere)
+            {
+                breakAnywhere = true;
+                for (var k = spanStart; k < count; k++)
+                    glyphs[k].Flags |= GlyphFlags.BreakAfter;
+            }
+
             GlyphRun StartRun(FontFace face)
             {
-                var created = RunFor(face, style);
+                var created = span.Link is null ? RunFor(face, style) : new GlyphRun(face, style, span.Link, span.IsSectionLink);
                 runs.Add(created);
                 runStarts.Add(count);
                 runStart = count;
                 return created;
             }
         }
+        _ = breakAnywhere;
 
         defaultRun ??= new GlyphRun(library.Get(FontLibrary.DefaultFamily), TextStyle.Default);
         MarkBreakOpportunities(glyphs, count);
         ShapedParagraph result;
         if (runs.Count == 0)
         {
-            result = new ShapedParagraph(glyphs, count, [], defaultRun);
+            result = new ShapedParagraph(glyphs, count, [], defaultRun) { HasBackground = anyBackground };
         }
         else if (runs.Count == 1)
         {
-            result = new ShapedParagraph(glyphs, count, runs[0].AsArray, defaultRun);
+            result = new ShapedParagraph(glyphs, count, runs[0].AsArray, defaultRun) { HasBackground = anyBackground };
         }
         else
         {
@@ -135,17 +181,38 @@ internal static class TextShaper
             var runEnds = new int[runs.Count];
             for (var r = 0; r < runEnds.Length; r++)
                 runEnds[r] = r + 1 < runEnds.Length ? runStarts[r + 1] : count;
-            result = new ShapedParagraph(glyphs, count, [.. runs], defaultRun, runEnds);
+            result = new ShapedParagraph(glyphs, count, [.. runs], defaultRun, runEnds) { HasBackground = anyBackground };
         }
         runs.Clear(); // do not keep fonts and styles alive
         return result;
+    }
+
+    private static ShapedParagraph Complex(ReadOnlySpan<TextSpan> spans, FontLibrary library, List<GlyphRun> runs)
+    {
+        runs.Clear(); // do not keep fonts and styles alive
+        return ComplexTextShaper.Shape(spans, library);
+    }
+
+    /// <summary>The first font that has the character: the style's own fallbacks, then the library's.</summary>
+    internal static FontFace? FindFallback(FontLibrary library, TextStyle style, int codePoint)
+    {
+        if (style.FontFallbacks is { } families)
+        {
+            foreach (var family in families)
+            {
+                var face = library.Get(family, style.FontWeight, style.Italic);
+                if (face.HasGlyph(codePoint))
+                    return face;
+            }
+        }
+        return library.FindFallback(codePoint, style.FontWeight, style.Italic);
     }
 
     /// <summary>
     /// The run for a font and style. Runs are immutable, and paragraphs of one document share a few style objects,
     /// so the last runs of this thread are reused instead of creating one per paragraph.
     /// </summary>
-    private static GlyphRun RunFor(FontFace face, TextStyle style)
+    internal static GlyphRun RunFor(FontFace face, TextStyle style)
     {
         var recent = t_recentRuns ??= new GlyphRun?[8];
         foreach (var run in recent)
@@ -176,7 +243,7 @@ internal static class TextShaper
     /// Simplified UAX #14: break after spaces, after hyphens between letters, after '/', '?', '!'
     /// and em dashes; never inside a word, before punctuation or after an opening bracket.
     /// </summary>
-    private static void MarkBreakOpportunities(ShapedGlyph[] g, int count)
+    internal static void MarkBreakOpportunities(ShapedGlyph[] g, int count)
     {
         for (var i = 0; i < count - 1; i++)
         {
@@ -229,7 +296,7 @@ internal static class TextShaper
     private static bool IsInfixPunctuation(int cp) => cp is '.' or ',' or ':' or ';' or '!' or '?';
 
     /// <summary>Control and invisible characters for which no fallback font is looked up.</summary>
-    private static bool IsIgnorable(int cp) =>
+    internal static bool IsIgnorable(int cp) =>
         cp < 0x20 || cp is >= 0x7F and < 0xA0 or 0x200B or 0x200C or 0x200D or 0xFEFF or 0x00AD ||
         (cp <= 0xFFFF && CharUnicodeInfo.GetUnicodeCategory((char)cp) == UnicodeCategory.Format);
 }

@@ -41,6 +41,9 @@ internal sealed class EmbeddedFont : PdfFontResource
 
     public int UsedGlyphCount => _usedCount;
 
+    /// <summary>Text used a character the font has no glyph for (it is shown as <c>.notdef</c>, which PDF/A and PDF/UA forbid).</summary>
+    public bool UsesMissingGlyph => _unicode[0] != 0;
+
     /// <summary>
     /// Converts text to glyph IDs and records them as used.
     /// Returns the number of glyphs (≤ text.Length; surrogate pairs yield a single glyph).
@@ -78,11 +81,19 @@ internal sealed class EmbeddedFont : PdfFontResource
         _unicode.SetIfEmpty(glyph, glyph == 0 ? 0xFFFD : codePoint);
     }
 
+    /// <summary>Records a glyph that stands for several characters (a ligature): readers copy all of them.</summary>
+    public void MarkUsed(ushort glyph, int codePoint, string text)
+    {
+        MarkUsed(glyph, codePoint);
+        if (glyph != 0)
+            _unicode.SetText(glyph, text);
+    }
+
     /// <summary>Writes all font objects. Called once, at the end of the document.</summary>
     public void Write(PdfWriter w)
     {
         var face = Face;
-        if (!face.IsCff && w.CompressionEnabled)
+        if (!face.IsCff && w.CompressionEnabled && !_unicode.HasTexts)
         {
             WriteObjects(w, face.Programs.Get(face, _used, _usedBits, _usedCount, _unicode, w), default);
             return;
@@ -255,11 +266,22 @@ internal sealed class EmbeddedFont : PdfFontResource
                 b.WriteHexByte((byte)(g >> 8));
                 b.WriteHexByte((byte)g);
                 b.Write("><"u8);
-                var chars = new Rune(unicode[g]).EncodeToUtf16(utf16);
-                for (var c = 0; c < chars; c++)
+                if (unicode.TextOf(g) is { } text)
                 {
-                    b.WriteHexByte((byte)(utf16[c] >> 8));
-                    b.WriteHexByte((byte)utf16[c]);
+                    foreach (var unit in text)
+                    {
+                        b.WriteHexByte((byte)(unit >> 8));
+                        b.WriteHexByte((byte)unit);
+                    }
+                }
+                else
+                {
+                    var chars = new Rune(unicode[g]).EncodeToUtf16(utf16);
+                    for (var c = 0; c < chars; c++)
+                    {
+                        b.WriteHexByte((byte)(utf16[c] >> 8));
+                        b.WriteHexByte((byte)utf16[c]);
+                    }
                 }
                 b.Write(">\n"u8);
                 written++;
@@ -319,6 +341,16 @@ internal sealed class GlyphUnicodeMap(int glyphCount)
     private readonly int[]?[] _pages = new int[]?[(glyphCount + PageMask) >> PageBits];
 
     public int this[int glyph] => _pages[glyph >> PageBits] is { } page ? page[glyph & PageMask] : 0;
+
+    private Dictionary<int, string>? _texts;
+
+    /// <summary>Some glyph maps to several characters (the shared font program cache does not cover that).</summary>
+    public bool HasTexts => _texts is not null;
+
+    public string? TextOf(int glyph) => _texts is not null && _texts.TryGetValue(glyph, out var text) ? text : null;
+
+    /// <summary>The characters of a glyph that stands for several (the first use wins).</summary>
+    public void SetText(int glyph, string text) => (_texts ??= []).TryAdd(glyph, text);
 
     public void SetIfEmpty(int glyph, int codePoint)
     {

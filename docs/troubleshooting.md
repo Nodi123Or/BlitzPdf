@@ -11,27 +11,52 @@
 |---|---|---|
 | `ArgumentException`, `ArgumentOutOfRangeException` | An impossible value: a negative padding, a size of 0, letters in an EAN-13. | At the call |
 | `InvalidOperationException` | A second content in one box, a document without pages, a table without columns, a font that must not be embedded. | At the call or when saving |
-| `LayoutException` (`BlitzPdf.Layout`) | Content is larger than an empty page. The message has the page and the available space. | When saving |
+| `LayoutException` (`BlitzPdf.Layout`) | Content is larger than an empty page, or larger than a box with a fixed `Height`. The message has the available space and the element. | When saving |
 | `TemplateException` | A mistake in a template, with file, line and column. | When loading or creating |
 | `ImageFormatException` (`BlitzPdf.Images`) | A damaged image or an unsupported format. | When loading; for damaged PNG pixels, when saving |
 | `FontFormatException` (`BlitzPdf.Fonts`) | A damaged font file. | When registering |
-| `KeyNotFoundException` | An unknown font family. | When saving |
-| `FormatException` | A color that is not `#RRGGBB` or `#RGB`, or a damaged Excel file. | At the call |
+| `KeyNotFoundException` | An unknown font family. The message lists the registered families. | When saving |
+| `MissingGlyphException` (`BlitzPdf.Fonts`) | A character that no font has, when `ThrowOnMissingGlyphs` is on. | When saving |
+| `FormatException` | A color that is not `#RGB`, `#ARGB`, `#RRGGBB` or `#AARRGGBB`, or a damaged Excel file. | At the call |
+| `PdfOperationException` | An existing PDF file that is damaged or cannot be processed; see [Existing PDF files](operations.md#errors). | When loading or saving |
+| `PdfPasswordException` | A missing or wrong password for an encrypted file. | When loading |
 
 ## Something does not fit
 
-A `LayoutException` always has one of these reasons:
+A `LayoutException` has one of these reasons:
 
 | Reason | Solution |
 |---|---|
+| Content in a box with `Height` that needs more | `MinHeight` for "at least this high", or `MaxHeight` to let the content continue on the next page. |
 | An image in a box with a fixed height | `Image(image, ImageFit.Area)` |
-| A `Row` that is higher than a page | Use a [table with one row](recipes.md#two-columns-of-text) or a column. |
-| `KeepTogether()` around long content | Put it only on small blocks. |
-| Text in a box with `Height` | `MinHeight` |
+| `ShowEntire()` around content that is higher than a page | `KeepTogether()`, which splits content that cannot fit on any page. |
 | A header or footer that leaves no space | Make it smaller. |
 | Constant widths that add up to more than the page | Use relative widths. |
+| One item that cannot be split, such as an image or a chart, and is higher than a page | Make it smaller, or use `ScaleToFit()`. |
 
-To find the place, remove halves of the content until the error disappears.
+A row, a table and a box with `KeepTogether()` are not among the reasons: they continue on the next page.
+
+The message says what did not fit and where it is:
+
+<!-- snippet kind=none -->
+```text
+Content does not fit on an empty page (160 × 160 pt), page 1. Element that does not fit: Row (offered
+160 × 160 pt). Path: "totals" > Row.
+```
+
+A name in quotes comes from `DebugPointer("totals")`; see
+[Tools for designing](advanced-layout.md#tools-for-designing). The page is the first one on which the content did not
+fit. The path does not show every box, so give a name to the part you suspect. The other messages name the box as
+well:
+
+<!-- snippet kind=none -->
+```text
+Content does not fit in the fixed height of 30 pt (width 180 pt), page 1. Use MinHeight for "at least this high",
+or MaxHeight to let the content continue on the next page. Box: "totals".
+
+The content of a table cell does not fit in the width of its column(s): column 2, 80 pt wide, page 1. Content:
+FixedHeight. Make the column wider or the content narrower. Box: "prices".
+```
 
 ## Common mistakes
 
@@ -62,12 +87,15 @@ row with an empty relative item; see [Alignment](layout.md#alignment).
 
 ## Limits
 
-BlitzPdf creates new documents. It does not
+BlitzPdf does not
 
-- read, change, merge, sign, encrypt or fill in existing PDF files,
 - convert HTML,
-- write PDF/A, PDF/UA or tagged PDF, form fields or attachments,
-- shape right-to-left or complex scripts, or hyphenate words,
-- draw transparent colors (use a lighter color; PNG and SVG transparency works).
+- change the content of existing pages, or extract text from them
+  ([what it does with existing files](operations.md)),
+- sign documents or create form fields,
+- hyphenate words (a [soft hyphen](text-and-fonts.md#line-breaks) in the text works),
+- shape every script: see [Right-to-left and complex scripts](text-and-fonts.md#right-to-left-and-complex-scripts),
+- read GIF or TIFF images,
+- write PDF/A-1, PDF/A-4 or PDF/UA-2 ([what it does write](standards.md)).
 
 The files are PDF 1.7 and open in all common viewers.

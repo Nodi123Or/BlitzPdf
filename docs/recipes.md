@@ -115,7 +115,7 @@ container.Row(row =>
 
 ## Two columns of text
 
-A table with one row, because a table row can continue on the next page and a `Row` cannot:
+A table with one row. Both columns continue on the next page when they are long:
 
 <!-- snippet kind=fragment image=recipe-columns.png -->
 ```csharp
@@ -133,7 +133,8 @@ container.Table(table =>
 
 ![Two columns of text](images/recipe-columns.png)
 
-Text does not flow from the first column into the second one.
+Text does not flow from the first column into the second one. For that, use
+[`MultiColumn`](advanced-layout.md#text-in-several-columns).
 
 ## Photo grid
 

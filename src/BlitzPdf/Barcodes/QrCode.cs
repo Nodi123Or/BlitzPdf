@@ -41,6 +41,7 @@ public sealed class QrCode
     /// <summary>Number of modules per side (without the quiet zone).</summary>
     public int Size { get; }
 
+    /// <summary>Error correction level of the symbol.</summary>
     public QrErrorCorrection ErrorCorrection { get; }
 
     /// <summary>The selected mask (0–7).</summary>

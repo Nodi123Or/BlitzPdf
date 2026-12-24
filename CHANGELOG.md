@@ -1,5 +1,103 @@
 # Changelog
 
+## Unreleased
+
+### Changes in behaviour
+
+- **`KeepTogether()` is soft.** A block that fits on one page still moves to the next page as a whole. A block that is
+  higher than a page is now split instead of failing with a `LayoutException`. The new `ShowEntire()` is strict: the
+  content is never split, and content that is higher than a page is an error.
+- **A row continues on the next page.** Until now a `Row` moved as a whole and failed when it was higher than a page.
+  Wrap a row in `KeepTogether()` if its items must stay on one page.
+- **A box with `MinHeight` continues on the next page** when its content is long. Only a fixed `Height` keeps a box
+  whole.
+- **Content that is higher than a fixed `Height`** still throws a `LayoutException`, now with its own message that
+  has the height and the width of the box and proposes `MinHeight` or `MaxHeight`.
+- **The default text alignment is `Start`**, not `Left`. Left-to-right text looks the same; right-to-left text starts
+  at the right edge. In templates, `text-align` and `align` accept `start` and `end`.
+- **The package targets .NET 8, 9, 10 and 11.** Before, it needed .NET 10.
+- **A fallback font family that is not registered is an error** (`KeyNotFoundException`) when a document needs a
+  fallback. Before, it was skipped silently.
+- **A font that has its width in the style name gets it in the family name**: `ARIALN.TTF` is "Arial Narrow", not
+  "Arial", so `RegisterSystemFonts()` no longer replaces Arial with its narrow face.
+- **Layout errors name the box** when it has a `DebugPointer`, and report the first page on which the content did not
+  fit. The error of a table cell that is too narrow has the column and its width.
+- **XMP fragments are checked**: `ExtendMetadata` refuses text that is not made of well-formed `rdf:Description`
+  elements.
+
+### Layout
+
+- Rounded corners (`CornerRadius`), linear gradients for backgrounds and borders, shadows, and the alignment of a
+  border (`BorderAlign`).
+- `Nested()` starts a new box inside a box, so that every layer can be used more than once.
+- `AspectRatio`, `Extend`, `Shrink` and `Unconstrained`.
+- `Offset`, `Rotate`, `RotateLeft`, `RotateRight`, `Scale`, `ScaleToFit`, `FlipHorizontal`, `FlipVertical` and `ZIndex`.
+- `Layers`, `Decoration` (a part before and after content that repeats on every page), `MultiColumn` and `Inlined`.
+- `ShowEntire`, `EnsureSpace`, `ShowOnce`, `SkipOnce`, `Repeat`, `StopPaging` and `ShowIf`.
+- `Section` and `SectionLink`, `CapturePosition`, `Dynamic` components, `Lazy` and `LazyWithCache`.
+- Dashed lines and lines with a gradient.
+- `Apply` and `ApplyIf`, `DebugArea`, `DebugPointer`, `Placeholder` and the sample data of `Placeholders`.
+- `ContentFromRightToLeft` for rows, tables and inlined elements that run from right to left.
+- Layout errors name the element that does not fit and the space that it was offered.
+
+### Text and fonts
+
+- Right-to-left and mixed text, and shaping of Arabic, Hebrew and Indic scripts.
+- OpenType layout: ligatures and other features with `EnableFontFeature` and `DisableFontFeature`.
+- Overline, the color, thickness and style of decorations, superscript and subscript, a background behind text.
+- Word spacing, paragraph spacing, first-line indent, `ClampLines` with an ellipsis, `WithBreakAnywhere`, soft hyphens.
+- Hyperlinks, links to sections and elements inside a text.
+- Fallback families for one style: `WithFont("Roboto", "Noto Sans")`.
+- `FontLibrary`: `RegisterDirectory`, `RegisterSystemFonts`, `RegisterEmbeddedResource`, and `ThrowOnMissingGlyphs`
+  with the `MissingGlyphException`.
+
+### Pages and documents
+
+- More page sizes (A0 to A10, B0 to B10, C0 to C10, ANSI and ARCH sizes, envelopes), `PageSize.FromInches` and
+  `FromCentimeters`, and the units `Mm()`, `Cm()`, `Inch()`, `Feet()` and `Mil()`.
+- Pages that follow their content: `MinSize`, `MaxSize` and `ContinuousSize`.
+- `page.Foreground`, a layer over the content.
+- Page numbers as Roman numerals, letters or with leading zeros; page numbers of and inside a section.
+- `PdfDocument.Merge`, the `Language` of a document and `SaveAndOpen`.
+- Colors with transparency (`#AARRGGBB`, `WithAlpha`) and the `Colors` palette.
+
+### Tables
+
+- Row spans, `CellAt` for cells at a fixed place, a footer that repeats on every page, and
+  `ExtendLastCellsToBottom`.
+
+### Images
+
+- WebP and BMP images.
+- `ImageFit.Cover`.
+- `WithRasterDpi` and `WithCompressionQuality` for an image, `ImageRasterDpi` and `ImageCompressionQuality` for a
+  document.
+- Images and SVG graphics that are created for the size of their box.
+
+### Export, existing files and preview
+
+- Pages as PNG, JPEG or WebP images and as SVG: `ToImages`, `SaveImages`, `ToSvg`, `SaveSvg` and their `Enumerate`
+  forms.
+- `PdfOperation` for existing PDF files: select pages, merge, overlay and underlay, encrypt and decrypt, attachments,
+  XMP metadata, linearization and object streams.
+- `PdfPreview`: a live preview in the browser that works with `dotnet watch`.
+
+### Standards and accessibility
+
+- Tagged PDF with `Tagged` and the `Semantic…` methods of a box (headings, paragraphs, lists, tables, figures, links,
+  artifacts), and an outline that is built from the headings.
+- `PdfUA = PdfUAConformance.PdfUA1` and `PdfA` with PDF/A-2b, 2u, 2a, 3b, 3u and 3a.
+- `AddAttachment`, `ExtendMetadata` and `AddFacturX` for Factur-X / ZUGFeRD invoices.
+- In templates: `conformance`, `tagged`, `semantic`, `alt`, `lang`, `artifact`, `header-scope` and `<attachment>`.
+- See [Standards and accessibility](docs/standards.md).
+
+### Templates
+
+- Elements `<layers>`, `<decoration>`, `<multi-column>`, `<inlined>`, `<placeholder>`, `<tfoot>`, `<foreground>` and
+  `<backdrop>`, and inside a text `<a>`, `<inline>` and `<section-page>`.
+- Attributes for everything above: corners, gradients, shadows, transformations, page flow, sections, text
+  decorations and paragraphs, row spans, page number formats, page sizes that follow the content.
+
 ## 0.1.0-alpha
 
 The first public version.

@@ -11,6 +11,8 @@ C# API when it is loaded, so it is just as fast and gives the same PDF.
 - [Loops, conditions and variables](#loops-conditions-and-variables)
 - [Elements](#elements)
 - [Attributes](#attributes)
+- [Layers, repeated parts and columns](#layers-repeated-parts-and-columns)
+- [Links, page numbers and elements in a text](#links-page-numbers-and-elements-in-a-text)
 - [Styles and fonts](#styles-and-fonts)
 - [Components](#components)
 - [Charts](#charts)
@@ -86,18 +88,30 @@ document.Save("cities.pdf");
   <let name="total" value="sum(items, 'Amount')" />
   <component name="card" params="title"> ... </component>
   <page size="A4" orientation="landscape" margin="40 30">
+    <backdrop> ... </backdrop>
     <header> ... </header>
     <content spacing="6"> ... </content>
     <footer> ... </footer>
+    <foreground> ... </foreground>
   </page>
 </document>
 ```
 
 | Element | Attributes |
 |---|---|
-| `<document>` | `title`, `author`, `subject`, `keywords`, `creator`, `producer`, `creation-date`, `modified-date`, `culture`, and text attributes. Without `culture`, numbers and dates are formatted in the invariant culture. |
-| `<page>` | `size` (`A3`–`A6`, `Letter`, `Legal`, or `"595 842"`), `orientation`, `margin`, `background`, and text attributes. A page can be inside a `<foreach>` or `<if>`. |
+| `<document>` | `title`, `author`, `subject`, `keywords`, `creator`, `producer`, `creation-date`, `modified-date`, `language`, `culture`, `image-dpi`, `image-quality`, and text attributes. Without `culture`, numbers and dates are formatted in the invariant culture. |
+| `<page>` | `size`, `orientation`, `margin`, `background`, `min-size`, `max-size`, `continuous-width`, `restart-page-numbers`, and text attributes. A page can be inside a `<foreach>` or `<if>`. |
 | `<header>`, `<content>`, `<footer>` | `spacing`, and all box and text attributes. Several children form a column. |
+| `<backdrop>`, `<foreground>` | A layer as large as the page, [under or over](pages.md#backgrounds-and-watermarks) the header, content and footer. The same attributes and children as `<content>`. |
+
+- `size` is the name of a [page size](pages.md#page-size-and-margins) (`A0`–`A10`, `B0`–`B10`, `C0`–`C10`, `Letter`,
+  `Legal`, `Tabloid`, `Ledger`, `Executive`, `Statement`, `Folio`, `Postcard`, `ArchA`–`ArchE`, `EnvelopeDL`,
+  `EnvelopeC5`, `Envelope10`) or two numbers in points: `"595 842"`.
+- `min-size` and `max-size` take the same values and make a [page that follows its content](pages.md#pages-that-follow-their-content).
+  `continuous-width="164"` is a page of this width that is as long as its content.
+- `language` is the language of the text, for example `en-GB`.
+- `image-dpi` and `image-quality` (`best`, `very-high`, `high`, `medium`, `low`, `very-low`) make
+  [files with large images smaller](images-and-graphics.md#smaller-files-with-large-images).
 
 ## Expressions
 
@@ -162,18 +176,23 @@ count as false.
 
 | Element | |
 |---|---|
-| `<text>` | A paragraph with text, `<span>`, `<br/>`, `<page-number/>`, `<total-pages/>`. `text-align`: `left`, `center`, `right`, `justify`. |
+| `<text>` | A paragraph with text, `<span>`, `<br/>`, `<a>`, `<inline>`, `<page-number/>`, `<total-pages/>`, `<section-page/>`; see [below](#links-page-numbers-and-elements-in-a-text). `text-align`: `left`, `center`, `right`, `justify`, `start`, `end`. |
 | `<column spacing>`, `<stack spacing>` | One below the other. |
 | `<row spacing>` with `<col width>` | Side by side; the width is a number, `auto`, `*` or `2*`. |
-| `<table columns="24, *, 2*">` | With `<thead>`, `<tr>` and `<td colspan>`. The head repeats on every page. |
+| `<table columns="24, *, 2*" extend-last-cells>` | With `<thead>`, `<tfoot>`, `<tr>` and `<td colspan rowspan row column>`. The head and the foot repeat on every page. `row` and `column` (from 1, always together) put a cell at a [fixed place](tables.md#cells-at-a-fixed-place). |
 | `<grid columns="3" spacing>` | Fills equal columns row by row. |
 | `<box>` | One child with box attributes. |
-| `<image src fit>` | `src` is an expression for an `Image` or bytes, or a path. `fit`: `width`, `height`, `area`, `stretch`. |
-| `<svg src fit>` | The same for SVG: an `SvgImage`, markup, bytes or a path. |
+| `<layers>` with `<layer primary>` | Boxes over each other; see [below](#layers-repeated-parts-and-columns). |
+| `<decoration>` with `<before>`, `<content>`, `<after>` | Content with parts that repeat on every page. |
+| `<multi-column columns column-spacing balance>` | Content that flows through columns. |
+| `<inlined spacing horizontal-spacing vertical-spacing distribute line-align>` | Children one after the other, wrapping to new lines. `distribute`: `left`, `center`, `right`, `justify`, `space-around`. `line-align`: `top`, `middle`, `bottom`. |
+| `<image src fit>` | `src` is an expression for an `Image` or bytes, or a path. `fit`: `width`, `height`, `area`, `stretch`, `cover`. |
+| `<svg src fit>` | The same for SVG: an `SvgImage`, markup, bytes or a path. No `cover`. |
 | `<qr value error-correction color>` | `L`, `M`, `Q` or `H`. |
 | `<barcode value type show-text color>` | `code128` or `ean13`. |
 | `<chart>`, `<sparkline>` | See [Charts](#charts). |
-| `<line direction thickness color>` | |
+| `<line direction thickness color dash gradient>` | `dash="4 2"` is 4 points of line and 2 of gap. `gradient="#1F4E79 #2E86C1"` changes the color along the line. |
+| `<placeholder label>` | A gray area for content that is not there yet. |
 | `<page-break/>`, `<empty/>` | |
 | `<use component="name">` | See [Components](#components). |
 
@@ -186,11 +205,153 @@ These work on every element that draws something. The box model is the [same as 
 | `padding`, `margin`; `-top`, `-right`, `-bottom`, `-left`, `-vertical`, `-horizontal` | One to four numbers, as in CSS. |
 | `width`, `height`; `min-width`, `max-width`, `min-height`, `max-height` | Points. |
 | `background`, `border`, `border-top` and so on, `border-color` | A color; `"0.5 #D0D7DE"` for a border. |
-| `align` | `left`, `center`, `right`, `top`, `middle`, `bottom`, or two of them: `"right middle"`. |
-| `link`, `bookmark`, `bookmark-level`, `keep-together` | |
+| `align` | `left`, `center`, `right`, `start`, `end`, `top`, `middle`, `bottom`, or two of them: `"right middle"`. |
+| `link`, `bookmark`, `bookmark-level` | |
+
+A color is `#RRGGBB`, `#RGB`, with opacity `#AARRGGBB` or `#ARGB`, `black`, `white` or a name from `<styles>`.
+
+The same attributes as in C#, in the groups of [Layout](layout.md) and [Advanced layout](advanced-layout.md):
+
+| Box attribute | Value | C# |
+|---|---|---|
+| `radius`; `radius-top-left`, `-top-right`, `-bottom-right`, `-bottom-left` | One to four numbers (top left, top right, bottom right, bottom left). | `CornerRadius` |
+| `background-gradient`, `border-gradient` | `"90 #1F4E79 #2E86C1"`: an optional angle, then two or more colors. | `BackgroundGradient`, `BorderGradient` |
+| `border-align` | `middle`, `inside`, `outside` | `BorderAlign` |
+| `shadow` | `"offset-x offset-y blur spread color"`, as in CSS; blur, spread and color are optional: `"0 2 6 #40000000"`. | `Shadow` |
+| `aspect-ratio` | A number, optionally followed by `width`, `height` or `area`: `"1.5 area"`. | `AspectRatio` |
+| `extend`, `shrink` | `true`, `horizontal`, `vertical` | `Extend...`, `Shrink...` |
+| `unconstrained` | `true` | `Unconstrained` |
+| `offset` | One or two numbers: `"4 8"`. | `Offset` |
+| `rotate` | Degrees, clockwise. | `Rotate` |
+| `turn` | `right`, `left`, `around` | `RotateRight`, `RotateLeft`, a turn by 180° |
+| `scale` | One or two factors. | `Scale` |
+| `scale-to-fit` | `true` | `ScaleToFit` |
+| `flip` | `horizontal`, `vertical`, `both` | `Flip...` |
+| `z-index` | A whole number. | `ZIndex` |
+| `content-direction` | `rtl`, `ltr` | `ContentFromRightToLeft`, `ContentFromLeftToRight` |
+| `keep-together`, `show-entire` | `true` | `KeepTogether`, `ShowEntire` |
+| `ensure-space` | Points. | `EnsureSpace` |
+| `show-once`, `skip-once`, `repeat`, `stop-paging` | `true` | `ShowOnce`, `SkipOnce`, `Repeat`, `StopPaging` |
+| `show-on` | `all`, `first`, `not-first`, `last`, `not-last`, `odd`, `even`: the pages on which the element is shown. `last` and `not-last` work in headers and footers, where the number of pages is known. | `ShowIf(page => ...)` |
+| `section`, `section-link` | The name of a section; the element is the target, or a link to it. | `Section`, `SectionLink` |
+| `capture` | A name for `CapturedPositions`. | `CapturePosition` |
+| `debug`, `debug-name` | `debug="true"` or `debug="a label"` marks the area; `debug-name` is the name in layout errors. | `DebugArea`, `DebugPointer` |
+
+To show an element only when a condition of the data holds, use `<if>`.
 
 Text attributes are inherited: `font`, `size`, `weight`, `bold`, `italic`, `underline`, `strike`, `color`,
-`letter-spacing`, `line-height`. `style` applies a named style.
+`letter-spacing`, `line-height`, and those of the next table. `style` applies a named style.
+
+| Text attribute | Value | C# |
+|---|---|---|
+| `font` | A family, or a list with fallback families: `"Roboto, Noto Sans"`. | `WithFont` |
+| `overline` | `true` | `Overlined` |
+| `decoration-color`, `decoration-thickness`, `decoration-style` | A color; a factor; `solid`, `double`, `wavy`, `dotted`, `dashed`. | `WithDecoration` |
+| `position` | `super`, `sub`, `normal` | `Superscript`, `Subscript` |
+| `text-background` | A color. | `WithBackground` |
+| `word-spacing` | A fraction of the font size. | `WithWordSpacing` |
+| `paragraph-spacing`, `first-line-indent` | Points. | `WithParagraphSpacing`, `WithFirstLineIndent` |
+| `max-lines`, `ellipsis` | A number of lines; the text that ends a cut text. | `ClampLines` |
+| `break-anywhere` | `true` | `WithBreakAnywhere` |
+| `direction` | `auto`, `ltr`, `rtl` | `WithDirection` |
+| `font-features` | OpenType tags; a minus turns a feature off: `"liga tnum -kern"`. | `EnableFontFeature`, `DisableFontFeature` |
+
+## Layers, repeated parts and columns
+
+<!-- snippet kind=template image=template-layout.png data=order crop=content scale=1.4 -->
+```xml
+<document size="10">
+  <page size="A5" margin="30">
+    <foreground>
+      <text align="center middle" rotate="-25" size="60" bold="true" color="#22C0392B">COPY</text>
+    </foreground>
+    <content spacing="10">
+      <layers>
+        <layer background-gradient="0 #1F4E79 #2E86C1" radius="8" />
+        <layer primary="true" padding="12">
+          <text color="white" size="14" bold="true">Order {order.Number}</text>
+        </layer>
+        <layer align="right middle" padding-right="12">
+          <text color="white" size="8">{order.IssueDate:yyyy-MM-dd}</text>
+        </layer>
+      </layers>
+      <inlined spacing="5">
+        <foreach item="item" in="order.Items">
+          <text padding="2 8" radius="8" background="#DCEAF7" size="8">{item.Description}</text>
+        </foreach>
+      </inlined>
+      <decoration>
+        <before>
+          <row border-bottom="1" padding-bottom="2">
+            <col><text bold="true">Terms</text></col>
+            <col width="70"><text skip-once="true" text-align="right">continued</text></col>
+          </row>
+        </before>
+        <content>
+          <multi-column columns="2" column-spacing="14" balance="true">
+            <text size="8" text-align="justify">{order.Note} Goods remain our property until they are paid in full.
+              Complaints are accepted within eight days after delivery. The place of jurisdiction is Bristol.</text>
+          </multi-column>
+        </content>
+      </decoration>
+      <table columns="70, *, 60">
+        <thead bold="true" border-bottom="1" padding="4"><td>Group</td><td>Item</td><td align="right">Total</td></thead>
+        <tfoot bold="true" border-top="1" padding="4"><td colspan="2">Subtotal</td><td align="right">{order.Subtotal:N2}</td></tfoot>
+        <tr padding="4">
+          <td rowspan="2" background="#EEF3F8" align="middle">Furniture</td>
+          <td>{order.Items[0].Description}</td><td align="right">{order.Items[0].Total:N2}</td>
+        </tr>
+        <tr padding="4">
+          <td>{order.Items[1].Description}</td><td align="right">{order.Items[1].Total:N2}</td>
+        </tr>
+      </table>
+      <line thickness="1" dash="3 2" color="#6B7785" />
+    </content>
+  </page>
+</document>
+```
+
+![Layers, tags, a decoration with two columns and a table with a foot](images/template-layout.png)
+
+- `<layers>` needs exactly one `<layer primary="true">`, which decides the size. Layers before it are below it,
+  layers after it above it.
+- `<decoration>` has `<before>`, `<content>` and `<after>`; `<before>` and `<after>` repeat on every page that the
+  content reaches.
+- `<multi-column>` has `columns` (default 2), `column-spacing` and `balance`.
+- `<tfoot>` is written like `<thead>` and may stand before the rows.
+
+## Links, page numbers and elements in a text
+
+<!-- snippet kind=template image=template-text.png data=order crop=content scale=1.4 -->
+```xml
+<document size="10">
+  <page size="A5" margin="30">
+    <content spacing="8">
+      <text>Sold by <a href="https://example.com" underline="true" color="#1A73E8">{order.Seller.Name}</a>.
+        The <a section="terms" underline="true">terms</a> are on page <section-page section="terms" />.</text>
+      <text>Status: <inline width="8" height="8" radius="4" background="#2E7D32" /> paid,
+        12 m<span position="super">2</span>, <span text-background="#FFF59D">net 14 days</span>,
+        <span underline="true" decoration-style="wavy" decoration-color="#C0392B">checked</span>.</text>
+      <text section="terms" bold="true">Terms</text>
+      <text max-lines="2" size="9">{order.Note} Goods remain our property until they are paid in full. Complaints are
+        accepted within eight days after delivery. The place of jurisdiction is Bristol. All prices are in pounds.</text>
+    </content>
+    <footer text-align="center" size="8">
+      Page <page-number format="roman" /> of <total-pages format="roman" />
+    </footer>
+  </page>
+</document>
+```
+
+![A text with links, an inline element and Roman page numbers](images/template-text.png)
+
+| Element in `<text>` | |
+|---|---|
+| `<a href="...">` | A link to a web address. It may contain only text, and has text attributes. |
+| `<a section="name">` | A link to the element with `section="name"`. |
+| `<inline inline-align>` | A box in the line, with box attributes and any children. `inline-align`: `baseline` (default), `bottom`, `middle`, `top`. |
+| `<page-number format>`, `<total-pages format>` | `format`: `decimal` (default), `roman`, `ROMAN`, `letters`, `LETTERS`, or zeros for a fixed number of digits: `000`. |
+| `<section-page section show format>` | A page of a section. `show`: `begin` (default), `end`, `number` (the current page inside the section) or `total` (the pages of the section). |
 
 ## Styles and fonts
 

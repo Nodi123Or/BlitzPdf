@@ -39,7 +39,13 @@ internal sealed class BoxPatch
     public double? LetterSpacing;
     public double? LineHeight;
 
-    public bool HasText => Font is not null || Size is not null || Weight is not null || Italic is not null || Underline is not null
+    /// <summary>The rarely used attributes (see <see cref="PatchExtras"/>); null = none is set.</summary>
+    public PatchExtras? Extra;
+
+    /// <summary>The extras, created when the first one is set.</summary>
+    public PatchExtras X => Extra ??= new PatchExtras();
+
+    public bool HasText => Extra is { HasText: true } || Font is not null || Size is not null || Weight is not null || Italic is not null || Underline is not null
                            || Strike is not null || Color is not null || LetterSpacing is not null || LineHeight is not null;
 
     public BoxPatch Clone() => (BoxPatch)MemberwiseClone();
@@ -82,11 +88,12 @@ internal sealed class BoxPatch
         Color = other.Color;
         LetterSpacing = other.LetterSpacing;
         LineHeight = other.LineHeight;
+        Extra = other.Extra is { } extra ? extra with { } : null; // a copy: the setters change it in place
     }
 
     public TextStyle ApplyText(TextStyle s)
     {
-        if (Font is not null) s = s.WithFont(Font);
+        if (Font is not null) s = Extra?.FontFallbacks is { } fallbacks ? s.WithFont(Font, fallbacks) : s.WithFont(Font);
         if (Size is { } size) s = s.WithSize(size);
         if (Weight is { } weight) s = s.WithWeight(weight);
         if (Italic is { } italic) s = s.Italicized(italic);
@@ -95,6 +102,7 @@ internal sealed class BoxPatch
         if (Strike is { } strike) s = s.StruckThrough(strike);
         if (LetterSpacing is { } ls) s = s.WithLetterSpacing(ls);
         if (LineHeight is { } lh) s = s.WithLineHeight(lh);
+        if (Extra is { HasText: true } extra) s = extra.ApplyText(s);
         return s;
     }
 
@@ -125,8 +133,151 @@ internal sealed class BoxPatch
         if (Link is { Length: > 0 } link) box.Link(link);
         if (KeepTogether == true) box.KeepTogether();
         if (Bookmark is { Length: > 0 } bookmark) box.Bookmark(bookmark, BookmarkLevel ?? 0);
+        Extra?.ApplyBox(box);
         if (includeText && HasText) box.TextStyle(ApplyText);
     }
+}
+
+/// <summary>
+/// Attributes that few elements use (appearance beyond the basic box model, transformations, flow rules, text
+/// details), kept aside so that the patch of an ordinary element stays small. A record: copied with <c>with</c>.
+/// </summary>
+internal sealed record PatchExtras
+{
+    // Appearance
+    public double? RadiusTopLeft, RadiusTopRight, RadiusBottomRight, RadiusBottomLeft;
+    public (double Angle, Color[] Colors)? BackgroundGradient, BorderGradient;
+    public BorderAlignment? BorderAlign;
+    public BoxShadow? Shadow;
+
+    // Transformations and size
+    public double? Rotate, OffsetX, OffsetY, ScaleX, ScaleY, AspectRatio, EnsureSpace;
+    public ImageFit? AspectFit;
+    public int? Turn, ZIndex;
+    public bool? RightToLeft;
+    public bool? FlipHorizontal, FlipVertical, ScaleToFit, ExtendHorizontal, ExtendVertical, ShrinkHorizontal, ShrinkVertical, Unconstrained;
+
+    // Flow
+    public bool? ShowEntire, ShowOnce, SkipOnce, Repeat, StopPaging;
+    public PageFilter? ShowOn;
+
+    // Names
+    public string? Section, SectionLink, Capture, DebugLabel, DebugName;
+    public bool? Debug;
+
+    // Tagged PDF
+    public string? Semantic, Alt, Lang;
+    public bool? Artifact;
+    public TableHeaderScope? HeaderScope;
+
+    // Text
+    public string[]? FontFallbacks;
+    public Color? TextBackground, DecorationColor;
+    public bool HasTextBackground;
+    public bool? Overline, BreakAnywhere;
+    public double? DecorationThickness, WordSpacing, ParagraphSpacing, FirstLineIndent;
+    public TextDecorationStyle? DecorationStyle;
+    public TextPosition? Position;
+    public TextDirection? Direction;
+    public int? MaxLines;
+    public string? Ellipsis;
+    public (string Tag, bool Enabled)[]? FontFeatures;
+
+    public bool HasText => FontFallbacks is not null || HasTextBackground || DecorationColor is not null || Overline is not null
+                           || BreakAnywhere is not null || DecorationThickness is not null || WordSpacing is not null || ParagraphSpacing is not null
+                           || FirstLineIndent is not null || DecorationStyle is not null || Position is not null || Direction is not null
+                           || MaxLines is not null || FontFeatures is not null;
+
+    public TextStyle ApplyText(TextStyle s)
+    {
+        if (HasTextBackground) s = s.WithBackground(TextBackground);
+        if (Overline is { } overline) s = s.Overlined(overline);
+        if (DecorationColor is not null || DecorationThickness is not null || DecorationStyle is not null)
+            s = s.WithDecoration(DecorationColor, DecorationThickness, DecorationStyle);
+        if (Position is { } position)
+            s = position switch { TextPosition.Superscript => s.Superscript(), TextPosition.Subscript => s.Subscript(), _ => s.NormalPosition() };
+        if (WordSpacing is { } ws) s = s.WithWordSpacing(ws);
+        if (ParagraphSpacing is { } ps) s = s.WithParagraphSpacing(ps);
+        if (FirstLineIndent is { } indent) s = s.WithFirstLineIndent(indent);
+        if (MaxLines is { } lines) s = s.ClampLines(lines, Ellipsis ?? "…");
+        if (BreakAnywhere is { } anywhere) s = s.WithBreakAnywhere(anywhere);
+        if (Direction is { } direction) s = s.WithDirection(direction);
+        if (FontFeatures is { } features)
+            foreach (var (tag, enabled) in features)
+                s = enabled ? s.EnableFontFeature(tag) : s.DisableFontFeature(tag);
+        return s;
+    }
+
+    public void ApplyBox(Box box)
+    {
+        if (RadiusTopLeft is { } tl) box.CornerRadiusTopLeft(tl);
+        if (RadiusTopRight is { } tr) box.CornerRadiusTopRight(tr);
+        if (RadiusBottomRight is { } br) box.CornerRadiusBottomRight(br);
+        if (RadiusBottomLeft is { } bl) box.CornerRadiusBottomLeft(bl);
+        if (BackgroundGradient is { } bg) box.BackgroundGradient(bg.Angle, bg.Colors);
+        if (BorderGradient is { } bdg) box.BorderGradient(bdg.Angle, bdg.Colors);
+        if (BorderAlign is { } align) box.BorderAlign(align);
+        if (Shadow is { } shadow) box.Shadow(shadow);
+        if (Rotate is { } rotate) box.Rotate(rotate);
+        if (Turn == 1) box.RotateRight();
+        else if (Turn == -1) box.RotateLeft();
+        else if (Turn == 2) box.RotateRight().RotateRight();
+        if (OffsetX is not null || OffsetY is not null) box.Offset(OffsetX ?? 0, OffsetY ?? 0);
+        if (ScaleX is not null || ScaleY is not null) box.Scale(ScaleX ?? 1, ScaleY ?? 1);
+        if (ScaleToFit == true) box.ScaleToFit();
+        if (FlipHorizontal == true) box.FlipHorizontal();
+        if (FlipVertical == true) box.FlipVertical();
+        if (ZIndex is { } z) box.ZIndex(z);
+        if (RightToLeft is { } rtl) _ = rtl ? box.ContentFromRightToLeft() : box.ContentFromLeftToRight();
+        if (AspectRatio is { } ratio) box.AspectRatio(ratio, AspectFit ?? ImageFit.Width);
+        if (ExtendHorizontal == true) box.ExtendHorizontal();
+        if (ExtendVertical == true) box.ExtendVertical();
+        if (ShrinkHorizontal == true) box.ShrinkHorizontal();
+        if (ShrinkVertical == true) box.ShrinkVertical();
+        if (Unconstrained == true) box.Unconstrained();
+        if (EnsureSpace is { } space) box.EnsureSpace(space);
+        if (ShowEntire == true) box.ShowEntire();
+        if (ShowOnce == true) box.ShowOnce();
+        if (SkipOnce == true) box.SkipOnce();
+        if (Repeat == true) box.Repeat();
+        if (StopPaging == true) box.StopPaging();
+        if (ShowOn is { } filter && filter != PageFilter.All) box.ShowIf(page => filter.Matches(page));
+        if (Section is { Length: > 0 } section) box.Section(section);
+        if (SectionLink is { Length: > 0 } link) box.SectionLink(link);
+        if (Capture is { Length: > 0 } capture) box.CapturePosition(capture);
+        if (Debug == true || DebugLabel is { Length: > 0 }) box.DebugArea(DebugLabel);
+        if (DebugName is { Length: > 0 } name) box.DebugPointer(name);
+        if (Artifact == true)
+            box.SemanticIgnore();
+        else if (Semantic is not null || Alt is not null || HeaderScope is not null)
+        {
+            // Alternative text alone describes a figure; a header scope alone makes a header cell.
+            var type = Semantic ?? (HeaderScope is not null ? "TH" : "Figure");
+            if (type == "TH")
+                box.SemanticTableHeaderCell(HeaderScope ?? TableHeaderScope.Column);
+            box.SemanticTag(type, Alt, Lang);
+        }
+        else if (Lang is { Length: > 0 } lang)
+            box.SemanticLanguage(lang);
+    }
+}
+
+/// <summary>The pages an element with <c>show-on</c> appears on.</summary>
+internal enum PageFilter { All, First, NotFirst, Last, NotLast, Odd, Even }
+
+internal static class PageFilterExtensions
+{
+    /// <summary>"Last" needs the page count, which is known in headers and footers only; elsewhere such an element is hidden.</summary>
+    public static bool Matches(this PageFilter filter, PagePosition page) => filter switch
+    {
+        PageFilter.First => page.PageNumber == 1,
+        PageFilter.NotFirst => page.PageNumber != 1,
+        PageFilter.Last => page.TotalPages > 0 && page.PageNumber == page.TotalPages,
+        PageFilter.NotLast => page.TotalPages > 0 && page.PageNumber != page.TotalPages,
+        PageFilter.Odd => page.PageNumber % 2 == 1,
+        PageFilter.Even => page.PageNumber % 2 == 0,
+        _ => true,
+    };
 }
 
 /// <summary>Element attributes compiled into a patch: constants once, expressions on every render.</summary>
@@ -158,7 +309,7 @@ internal sealed class PatchProgram
         && p.BorderTop is null && p.BorderRight is null && p.BorderBottom is null && p.BorderLeft is null && p.BorderColor is null
         && p.Background is null && p.HAlign is null && p.VAlign is null && p.Width is null && p.MinWidth is null && p.MaxWidth is null
         && p.Height is null && p.MinHeight is null && p.MaxHeight is null && p.Link is null && p.KeepTogether is null && p.Bookmark is null
-        && !p.HasText;
+        && p.Extra is null && !p.HasText;
 
     /// <summary>
     /// Applies the patch to a box. Dynamic attributes are evaluated into a per-thread buffer instead of a copy
@@ -235,7 +386,11 @@ internal sealed class PatchProgram
 internal static class AttributeParsers
 {
     public static readonly HashSet<string> TextAttributes =
-        ["font", "size", "weight", "bold", "italic", "underline", "strike", "color", "letter-spacing", "line-height"];
+    [
+        "font", "size", "weight", "bold", "italic", "underline", "strike", "color", "letter-spacing", "line-height",
+        "text-background", "overline", "decoration-color", "decoration-thickness", "decoration-style", "position", "word-spacing",
+        "paragraph-spacing", "first-line-indent", "max-lines", "ellipsis", "break-anywhere", "direction", "font-features",
+    ];
 
     public static readonly HashSet<string> BoxAttributes =
     [
@@ -244,7 +399,54 @@ internal static class AttributeParsers
         "background", "border", "border-top", "border-right", "border-bottom", "border-left", "border-color",
         "align", "width", "min-width", "max-width", "height", "min-height", "max-height",
         "link", "keep-together", "bookmark", "bookmark-level",
+        "radius", "radius-top-left", "radius-top-right", "radius-bottom-right", "radius-bottom-left",
+        "background-gradient", "border-gradient", "border-align", "shadow",
+        "rotate", "turn", "offset", "scale", "scale-to-fit", "flip", "z-index", "content-direction", "aspect-ratio", "extend", "shrink", "unconstrained",
+        "show-entire", "ensure-space", "show-once", "skip-once", "repeat", "stop-paging", "show-on",
+        "section", "section-link", "capture", "debug", "debug-name",
+        "semantic", "alt", "lang", "artifact", "header-scope",
     ];
+
+    /// <summary>Values of <c>semantic</c>: a short name, or a standard structure type as it is (<c>Note</c>, <c>Sect</c>…).</summary>
+    public static string SemanticType(string value)
+    {
+        var s = value.Trim();
+        return s.ToLowerInvariant() switch
+        {
+            "h1" => "H1", "h2" => "H2", "h3" => "H3", "h4" => "H4", "h5" => "H5", "h6" => "H6",
+            "p" or "paragraph" => "P",
+            "list" or "l" => "L",
+            "list-item" or "li" => "LI",
+            "list-label" or "lbl" => "Lbl",
+            "list-body" or "lbody" => "LBody",
+            "table" => "Table",
+            "thead" => "THead",
+            "tbody" => "TBody",
+            "tfoot" => "TFoot",
+            "tr" => "TR",
+            "th" => "TH",
+            "td" => "TD",
+            "toc" => "TOC",
+            "toc-item" or "toci" => "TOCI",
+            "blockquote" => "BlockQuote",
+            "quote" => "Quote",
+            "code" => "Code",
+            "caption" => "Caption",
+            "link" => "Link",
+            "image" or "figure" => "Figure",
+            "formula" => "Formula",
+            "section" or "sect" => "Sect",
+            "article" or "art" => "Art",
+            "part" => "Part",
+            "div" or "division" => "Div",
+            "document" => "Document",
+            "span" => "Span",
+            "index" => "Index",
+            "note" => "Note",
+            "" => throw new FormatException("expected a semantic tag (h1…h6, p, list, list-item, list-label, list-body, table, thead, tbody, tfoot, tr, th, td, toc, toc-item, blockquote, quote, code, caption, link, figure, formula, section, article, part, div, document, span, index)."),
+            _ => s,
+        };
+    }
 
     /// <summary>Setter for a common attribute (box or text); null if the name is not a common attribute.</summary>
     public static Action<BoxPatch, string>? Setter(string name, ColorTable colors) => name switch
@@ -286,7 +488,16 @@ internal static class AttributeParsers
         "keep-together" => (p, v) => p.KeepTogether = Bool(v),
         "bookmark" => (p, v) => p.Bookmark = v,
         "bookmark-level" => (p, v) => p.BookmarkLevel = (int)Number(v),
-        "font" => (p, v) => p.Font = v.Trim(),
+        "font" => (p, v) =>
+        {
+            // "Inter, Noto Sans": the first family, then the families to look in for characters it does not have.
+            var families = v.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            p.Font = families.Length > 0 ? families[0] : v.Trim();
+            if (families.Length > 1)
+                p.X.FontFallbacks = families[1..];
+            else if (p.Extra is not null)
+                p.Extra.FontFallbacks = null;
+        },
         "size" => (p, v) => p.Size = Positive(v),
         "weight" => (p, v) => p.Weight = Weight(v),
         "bold" => (p, v) => p.Weight = Bool(v) ? 700 : 400,
@@ -296,6 +507,77 @@ internal static class AttributeParsers
         "color" => (p, v) => p.Color = colors.Parse(v),
         "letter-spacing" => (p, v) => p.LetterSpacing = Number(v),
         "line-height" => (p, v) => p.LineHeight = Positive(v),
+        "text-background" => (p, v) => { p.X.TextBackground = colors.ParseOptional(v); p.X.HasTextBackground = true; },
+        "overline" => (p, v) => p.X.Overline = Bool(v),
+        "decoration-color" => (p, v) => p.X.DecorationColor = colors.Parse(v),
+        "decoration-thickness" => (p, v) => p.X.DecorationThickness = Positive(v),
+        "decoration-style" => (p, v) => p.X.DecorationStyle = Choice(v, ("solid", TextDecorationStyle.Solid), ("double", TextDecorationStyle.Double),
+            ("wavy", TextDecorationStyle.Wavy), ("dotted", TextDecorationStyle.Dotted), ("dashed", TextDecorationStyle.Dashed)),
+        "position" => (p, v) => p.X.Position = Choice(v, ("normal", TextPosition.Normal), ("superscript", TextPosition.Superscript), ("super", TextPosition.Superscript),
+            ("subscript", TextPosition.Subscript), ("sub", TextPosition.Subscript)),
+        "word-spacing" => (p, v) => p.X.WordSpacing = Number(v),
+        "paragraph-spacing" => (p, v) => p.X.ParagraphSpacing = Length(v),
+        "first-line-indent" => (p, v) => p.X.FirstLineIndent = Length(v),
+        "max-lines" => (p, v) => p.X.MaxLines = Count(v),
+        "ellipsis" => (p, v) => p.X.Ellipsis = v,
+        "break-anywhere" => (p, v) => p.X.BreakAnywhere = Bool(v),
+        "direction" => (p, v) => p.X.Direction = Choice(v, ("auto", TextDirection.Auto), ("ltr", TextDirection.LeftToRight), ("rtl", TextDirection.RightToLeft)),
+        "font-features" => (p, v) => p.X.FontFeatures = Features(v),
+        "radius" => (p, v) => (p.X.RadiusTopLeft, p.X.RadiusTopRight, p.X.RadiusBottomRight, p.X.RadiusBottomLeft) = Sides(v),
+        "radius-top-left" => (p, v) => p.X.RadiusTopLeft = Length(v),
+        "radius-top-right" => (p, v) => p.X.RadiusTopRight = Length(v),
+        "radius-bottom-right" => (p, v) => p.X.RadiusBottomRight = Length(v),
+        "radius-bottom-left" => (p, v) => p.X.RadiusBottomLeft = Length(v),
+        "background-gradient" => (p, v) => p.X.BackgroundGradient = Gradient(v, colors),
+        "border-gradient" => (p, v) => p.X.BorderGradient = Gradient(v, colors),
+        "border-align" => (p, v) => p.X.BorderAlign = Choice(v, ("middle", BorderAlignment.Middle), ("inside", BorderAlignment.Inside), ("outside", BorderAlignment.Outside)),
+        "shadow" => (p, v) => p.X.Shadow = Shadow(v, colors),
+        "rotate" => (p, v) => p.X.Rotate = Number(v),
+        "turn" => (p, v) => p.X.Turn = Choice(v, ("none", 0), ("right", 1), ("left", -1), ("around", 2)),
+        "offset" => (p, v) => (p.X.OffsetX, p.X.OffsetY) = Pair(v, Number),
+        "scale" => (p, v) => (p.X.ScaleX, p.X.ScaleY) = Pair(v, Positive),
+        "scale-to-fit" => (p, v) => p.X.ScaleToFit = Bool(v),
+        "flip" => (p, v) => (p.X.FlipHorizontal, p.X.FlipVertical) = Choice(v, ("none", ((bool?)false, (bool?)false)), ("horizontal", (true, false)),
+            ("vertical", (false, true)), ("both", (true, true))),
+        "z-index" => (p, v) => p.X.ZIndex = (int)Number(v),
+        "content-direction" => (p, v) => p.X.RightToLeft = Choice(v, ("ltr", false), ("rtl", true)),
+        "aspect-ratio" => (p, v) =>
+        {
+            var parts = Split(v);
+            if (parts.Length is < 1 or > 2)
+                throw new FormatException($"expected 'ratio [width|height|area]', got '{v}'.");
+            p.X.AspectRatio = Positive(parts[0]);
+            p.X.AspectFit = parts.Length == 2 ? Choice(parts[1], ("width", ImageFit.Width), ("height", ImageFit.Height), ("area", ImageFit.Area)) : ImageFit.Width;
+        },
+        "extend" => (p, v) => (p.X.ExtendHorizontal, p.X.ExtendVertical) = Directions(v),
+        "shrink" => (p, v) => (p.X.ShrinkHorizontal, p.X.ShrinkVertical) = Directions(v),
+        "unconstrained" => (p, v) => p.X.Unconstrained = Bool(v),
+        "show-entire" => (p, v) => p.X.ShowEntire = Bool(v),
+        "ensure-space" => (p, v) => p.X.EnsureSpace = Length(v),
+        "show-once" => (p, v) => p.X.ShowOnce = Bool(v),
+        "skip-once" => (p, v) => p.X.SkipOnce = Bool(v),
+        "repeat" => (p, v) => p.X.Repeat = Bool(v),
+        "stop-paging" => (p, v) => p.X.StopPaging = Bool(v),
+        "show-on" => (p, v) => p.X.ShowOn = Choice(v, ("all", PageFilter.All), ("first", PageFilter.First), ("not-first", PageFilter.NotFirst),
+            ("last", PageFilter.Last), ("not-last", PageFilter.NotLast), ("odd", PageFilter.Odd), ("even", PageFilter.Even)),
+        "section" => (p, v) => p.X.Section = v.Trim(),
+        "section-link" => (p, v) => p.X.SectionLink = v.Trim(),
+        "capture" => (p, v) => p.X.Capture = v.Trim(),
+        "debug" => (p, v) =>
+        {
+            // true/false, or the label to show.
+            var s = v.Trim().ToLowerInvariant();
+            if (s is "true" or "false" or "yes" or "no" or "1" or "0" or "")
+                (p.X.Debug, p.X.DebugLabel) = (Bool(v), null);
+            else
+                (p.X.Debug, p.X.DebugLabel) = (true, v.Trim());
+        },
+        "debug-name" => (p, v) => p.X.DebugName = v.Trim(),
+        "semantic" => (p, v) => p.X.Semantic = SemanticType(v),
+        "alt" => (p, v) => p.X.Alt = v,
+        "lang" => (p, v) => p.X.Lang = v.Trim(),
+        "artifact" => (p, v) => p.X.Artifact = Bool(v),
+        "header-scope" => (p, v) => p.X.HeaderScope = Choice(v, ("column", TableHeaderScope.Column), ("row", TableHeaderScope.Row), ("both", TableHeaderScope.Both)),
         _ => null,
     };
 
@@ -330,6 +612,109 @@ internal static class AttributeParsers
             4 => (n[0], n[1], n[2], n[3]),
             _ => throw new FormatException($"expected 1–4 numbers, got '{value}'."),
         };
+    }
+
+    /// <summary>One of the named values.</summary>
+    public static T Choice<T>(string value, params (string Name, T Value)[] choices)
+    {
+        var s = value.Trim().ToLowerInvariant();
+        foreach (var (name, result) in choices)
+            if (name == s)
+                return result;
+        throw new FormatException($"expected {string.Join(", ", choices.Select(c => c.Name).Distinct().SkipLast(1))} or {choices[^1].Name}, got '{value}'.");
+    }
+
+    /// <summary>An integer ≥ 1.</summary>
+    public static int Count(string value) =>
+        Number(value) is var d && d >= 1 && d <= 100_000 && d == Math.Floor(d) ? (int)d : throw new FormatException($"expected an integer ≥ 1, got '{value}'.");
+
+    /// <summary>One value (for both) or two.</summary>
+    private static (double?, double?) Pair(string value, Func<string, double> parse)
+    {
+        var parts = Split(value);
+        return parts.Length switch
+        {
+            1 => (parse(parts[0]), parse(parts[0])),
+            2 => (parse(parts[0]), parse(parts[1])),
+            _ => throw new FormatException($"expected 1 or 2 numbers, got '{value}'."),
+        };
+    }
+
+    private static (bool?, bool?) Directions(string value) => value.Trim().ToLowerInvariant() switch
+    {
+        "true" or "yes" or "1" or "both" => (true, true),
+        "false" or "no" or "0" or "" or "none" => (false, false),
+        "horizontal" => (true, false),
+        "vertical" => (false, true),
+        _ => throw new FormatException($"expected true, false, horizontal or vertical, got '{value}'."),
+    };
+
+    /// <summary>"[angle] color color …": the angle (degrees, 0 = left to right, 90 = top to bottom) is optional.</summary>
+    public static (double Angle, Color[] Colors) Gradient(string value, ColorTable colors)
+    {
+        var parts = Split(value);
+        var angle = 0.0;
+        var first = 0;
+        if (parts.Length > 0 && double.TryParse(parts[0].EndsWith("deg", StringComparison.OrdinalIgnoreCase) ? parts[0][..^3] : parts[0],
+                NumberStyles.Float, CultureInfo.InvariantCulture, out var a) && double.IsFinite(a))
+        {
+            angle = a;
+            first = 1;
+        }
+        if (parts.Length - first < 2)
+            throw new FormatException($"expected '[angle] color color …' with at least two colors, got '{value}'.");
+        return (angle, [.. parts.Skip(first).Select(colors.Parse)]);
+    }
+
+    /// <summary>"offset-x offset-y [blur [spread]] [color]", as in CSS box-shadow.</summary>
+    private static BoxShadow Shadow(string value, ColorTable colors)
+    {
+        var parts = Split(value);
+        var numbers = new List<double>();
+        Color? color = null;
+        foreach (var part in parts)
+        {
+            if (color is null && numbers.Count < 4 && double.TryParse(part.EndsWith("pt", StringComparison.OrdinalIgnoreCase) ? part[..^2] : part,
+                    NumberStyles.Float, CultureInfo.InvariantCulture, out var n) && double.IsFinite(n))
+                numbers.Add(n);
+            else if (color is null)
+                color = colors.Parse(part);
+            else
+                throw new FormatException($"expected 'offset-x offset-y [blur [spread]] [color]', got '{value}'.");
+        }
+        if (numbers.Count < 2 || numbers.Count > 2 && numbers[2] < 0)
+            throw new FormatException($"expected 'offset-x offset-y [blur [spread]] [color]', got '{value}'.");
+        return new BoxShadow
+        {
+            OffsetX = numbers[0],
+            OffsetY = numbers[1],
+            Blur = numbers.Count > 2 ? numbers[2] : 0,
+            Spread = numbers.Count > 3 ? numbers[3] : 0,
+            Color = color ?? Color.Black.WithAlpha(0.25),
+        };
+    }
+
+    /// <summary>"liga -kern smcp": four-letter OpenType tags; a leading minus turns the feature off.</summary>
+    private static (string, bool)[] Features(string value)
+    {
+        var parts = Split(value);
+        var result = new (string, bool)[parts.Length];
+        for (var i = 0; i < parts.Length; i++)
+        {
+            var off = parts[i].StartsWith('-');
+            var tag = parts[i].TrimStart('-', '+');
+            if (tag.Length != 4)
+                throw new FormatException($"'{parts[i]}' is not an OpenType feature tag (four characters, e.g. liga, smcp, tnum; -liga turns one off).");
+            result[i] = (tag, !off);
+        }
+        return result;
+    }
+
+    /// <summary>Lengths of dashes and gaps: "4 2".</summary>
+    public static double[] Dash(string value)
+    {
+        var parts = Split(value).Select(Length).ToArray();
+        return parts.Length > 0 && parts.Any(p => p > 0) ? parts : throw new FormatException($"expected lengths of dashes and gaps (e.g. \"4 2\"), got '{value}'.");
     }
 
     public static bool Bool(string value) => value.Trim().ToLowerInvariant() switch
@@ -375,6 +760,8 @@ internal static class AttributeParsers
                 case "left": p.HAlign = BlitzPdf.HAlign.Left; break;
                 case "center": p.HAlign = BlitzPdf.HAlign.Center; break;
                 case "right": p.HAlign = BlitzPdf.HAlign.Right; break;
+                case "start": p.HAlign = BlitzPdf.HAlign.Start; break;
+                case "end": p.HAlign = BlitzPdf.HAlign.End; break;
                 case "top": p.VAlign = BlitzPdf.VAlign.Top; break;
                 case "middle": p.VAlign = BlitzPdf.VAlign.Middle; break;
                 case "bottom": p.VAlign = BlitzPdf.VAlign.Bottom; break;
@@ -389,25 +776,49 @@ internal static class AttributeParsers
         "center" => TextAlignment.Center,
         "right" => TextAlignment.Right,
         "justify" => TextAlignment.Justify,
-        _ => throw new FormatException($"unknown text alignment '{value}' (left/center/right/justify)."),
+        "start" => TextAlignment.Start,
+        "end" => TextAlignment.End,
+        _ => throw new FormatException($"unknown text alignment '{value}' (left/center/right/justify/start/end)."),
     };
 
     public static PageSize PageSize(string value)
     {
         var s = value.Trim();
-        switch (s.ToLowerInvariant())
-        {
-            case "a3": return BlitzPdf.PageSize.A3;
-            case "a4": return BlitzPdf.PageSize.A4;
-            case "a5": return BlitzPdf.PageSize.A5;
-            case "a6": return BlitzPdf.PageSize.A6;
-            case "letter": return BlitzPdf.PageSize.Letter;
-            case "legal": return BlitzPdf.PageSize.Legal;
-        }
+        if (NamedPageSizes.TryGetValue(s, out var named))
+            return named;
         var parts = Split(s);
         return parts.Length == 2
             ? new PageSize(Positive(parts[0]), Positive(parts[1]))
-            : throw new FormatException($"unknown page size '{value}' (A3–A6, Letter, Legal or 'width height' in pt).");
+            : throw new FormatException($"unknown page size '{value}' (A0–A10, B0–B10, C0–C10, Letter, Legal, Tabloid, Ledger, Executive… or 'width height' in pt).");
+    }
+
+    /// <summary>The static sizes of <see cref="BlitzPdf.PageSize"/> by name (case-insensitive).</summary>
+    private static readonly Dictionary<string, PageSize> NamedPageSizes = BuildPageSizes();
+
+    private static Dictionary<string, PageSize> BuildPageSizes()
+    {
+        var sizes = new Dictionary<string, PageSize>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["Letter"] = BlitzPdf.PageSize.Letter, ["Legal"] = BlitzPdf.PageSize.Legal, ["Tabloid"] = BlitzPdf.PageSize.Tabloid,
+            ["Ledger"] = BlitzPdf.PageSize.Ledger, ["Executive"] = BlitzPdf.PageSize.Executive, ["Statement"] = BlitzPdf.PageSize.Statement,
+            ["Folio"] = BlitzPdf.PageSize.Folio, ["Postcard"] = BlitzPdf.PageSize.Postcard,
+            ["ArchA"] = BlitzPdf.PageSize.ArchA, ["ArchB"] = BlitzPdf.PageSize.ArchB, ["ArchC"] = BlitzPdf.PageSize.ArchC,
+            ["ArchD"] = BlitzPdf.PageSize.ArchD, ["ArchE"] = BlitzPdf.PageSize.ArchE,
+            ["EnvelopeDL"] = BlitzPdf.PageSize.EnvelopeDL, ["EnvelopeC5"] = BlitzPdf.PageSize.EnvelopeC5, ["Envelope10"] = BlitzPdf.PageSize.Envelope10,
+        };
+        PageSize[] a = [BlitzPdf.PageSize.A0, BlitzPdf.PageSize.A1, BlitzPdf.PageSize.A2, BlitzPdf.PageSize.A3, BlitzPdf.PageSize.A4, BlitzPdf.PageSize.A5,
+            BlitzPdf.PageSize.A6, BlitzPdf.PageSize.A7, BlitzPdf.PageSize.A8, BlitzPdf.PageSize.A9, BlitzPdf.PageSize.A10];
+        PageSize[] b = [BlitzPdf.PageSize.B0, BlitzPdf.PageSize.B1, BlitzPdf.PageSize.B2, BlitzPdf.PageSize.B3, BlitzPdf.PageSize.B4, BlitzPdf.PageSize.B5,
+            BlitzPdf.PageSize.B6, BlitzPdf.PageSize.B7, BlitzPdf.PageSize.B8, BlitzPdf.PageSize.B9, BlitzPdf.PageSize.B10];
+        PageSize[] c = [BlitzPdf.PageSize.C0, BlitzPdf.PageSize.C1, BlitzPdf.PageSize.C2, BlitzPdf.PageSize.C3, BlitzPdf.PageSize.C4, BlitzPdf.PageSize.C5,
+            BlitzPdf.PageSize.C6, BlitzPdf.PageSize.C7, BlitzPdf.PageSize.C8, BlitzPdf.PageSize.C9, BlitzPdf.PageSize.C10];
+        for (var i = 0; i <= 10; i++)
+        {
+            sizes[$"A{i}"] = a[i];
+            sizes[$"B{i}"] = b[i];
+            sizes[$"C{i}"] = c[i];
+        }
+        return sizes;
     }
 
     public static string[] Split(string value) =>
@@ -434,10 +845,10 @@ internal sealed class ColorTable
             return c;
         if (s.StartsWith('#'))
             return Color.FromHex(s);
-        throw new FormatException($"unknown color '{value}' (#RRGGBB or a name from <styles>: {string.Join(", ", _named.Keys)}).");
+        throw new FormatException($"unknown color '{value}' (#RRGGBB, #AARRGGBB or a name from <styles>: {string.Join(", ", _named.Keys)}).");
     }
 
     /// <summary>Like <see cref="Parse"/>, but "none"/"transparent"/empty means no color.</summary>
     public Color? ParseOptional(string value) =>
-        value.Trim().ToLowerInvariant() is "" or "none" or "transparent" ? null : Parse(value);
+        value.Trim().ToLowerInvariant() is "" or "none" or "transparent" ? (Color?)null : Parse(value);
 }

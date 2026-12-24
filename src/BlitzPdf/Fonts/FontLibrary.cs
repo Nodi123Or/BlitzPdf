@@ -42,7 +42,16 @@ public sealed class FontLibrary
     /// </summary>
     public IReadOnlyList<string> FallbackFamilies => Volatile.Read(ref _fallbackFamilies);
 
-    /// <summary>Sets <see cref="FallbackFamilies"/> (the families must be registered).</summary>
+    /// <summary>
+    /// A character that no font has (neither the style's font nor a fallback) fails with a <see cref="MissingGlyphException"/>
+    /// instead of being drawn as an empty box.
+    /// </summary>
+    public bool ThrowOnMissingGlyphs { get; set; }
+
+    /// <summary>
+    /// Sets <see cref="FallbackFamilies"/>. The families may be registered later, but a family that is still not
+    /// registered when a document needs a fallback is an error (<see cref="KeyNotFoundException"/>).
+    /// </summary>
     public void SetFallbackFamilies(params string[] families)
     {
         ArgumentNullException.ThrowIfNull(families);
@@ -54,8 +63,8 @@ public sealed class FontLibrary
     {
         foreach (var family in Volatile.Read(ref _fallbackFamilies))
         {
-            var face = Find(family, weight, italic);
-            if (face is not null && face.HasGlyph(codePoint))
+            var face = Get(family, weight, italic);
+            if (face.HasGlyph(codePoint))
                 return face;
         }
         return null;
@@ -70,6 +79,7 @@ public sealed class FontLibrary
         var copy = new FontLibrary();
         copy._entries = _entries; // the snapshot is never modified
         copy._fallbackFamilies = Volatile.Read(ref _fallbackFamilies);
+        copy.ThrowOnMissingGlyphs = ThrowOnMissingGlyphs;
         return copy;
     }
 
@@ -93,9 +103,115 @@ public sealed class FontLibrary
     /// <summary>Registers a font from a file (.ttf, .otf; for .ttc specify the index).</summary>
     public FontFace Register(string path, int collectionIndex = 0) => Register(FontFace.Load(path, collectionIndex));
 
+    /// <summary>Registers a font from the bytes of a file (.ttf, .otf; for .ttc specify the index). The array must not be modified after the call.</summary>
     public FontFace Register(byte[] data, int collectionIndex = 0) => Register(FontFace.Load(data, collectionIndex));
 
+    /// <summary>Registers a font from a stream, read to its end and left open (.ttf, .otf; for .ttc specify the index).</summary>
     public FontFace Register(Stream stream, int collectionIndex = 0) => Register(FontFace.Load(stream, collectionIndex));
+
+    /// <summary>
+    /// Registers every font file (.ttf, .otf, and all fonts of .ttc collections) of a folder. Files that are not
+    /// usable fonts are skipped.
+    /// </summary>
+    /// <returns>Number of registered fonts.</returns>
+    public int RegisterDirectory(string path, bool recursive = true)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(path);
+        if (!Directory.Exists(path))
+            throw new DirectoryNotFoundException($"Font folder '{path}' does not exist.");
+        var count = 0;
+        IEnumerable<string> files;
+        try
+        {
+            files = Directory.EnumerateFiles(path, "*", new EnumerationOptions { RecurseSubdirectories = recursive, IgnoreInaccessible = true });
+        }
+        catch (Exception e) when (e is UnauthorizedAccessException or IOException)
+        {
+            return 0;
+        }
+        foreach (var file in files)
+        {
+            var extension = Path.GetExtension(file);
+            var collection = extension.Equals(".ttc", StringComparison.OrdinalIgnoreCase) || extension.Equals(".otc", StringComparison.OrdinalIgnoreCase);
+            if (!collection && !extension.Equals(".ttf", StringComparison.OrdinalIgnoreCase) && !extension.Equals(".otf", StringComparison.OrdinalIgnoreCase))
+                continue;
+            byte[] data;
+            try
+            {
+                data = File.ReadAllBytes(file);
+            }
+            catch (Exception e) when (e is UnauthorizedAccessException or IOException)
+            {
+                continue;
+            }
+            var fonts = collection && data.Length >= 12 ? Math.Clamp(System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(data.AsSpan(8)), 1, 256) : 1;
+            for (var index = 0; index < fonts; index++)
+            {
+                try
+                {
+                    Register(FontFace.Load(data, index));
+                    count++;
+                }
+                catch (Exception e) when (e is FormatException or InvalidDataException or NotSupportedException or ArgumentException)
+                {
+                    // Not a font this library can use (bitmap fonts, damaged files…).
+                }
+            }
+        }
+        return count;
+    }
+
+    /// <summary>
+    /// Registers the fonts installed on this computer (Windows, macOS and Linux font folders). Opt-in: documents that
+    /// use system fonts look different on computers that have other fonts, and reading hundreds of files takes a moment,
+    /// so call it once at startup.
+    /// </summary>
+    /// <returns>Number of registered fonts.</returns>
+    public int RegisterSystemFonts()
+    {
+        var count = 0;
+        foreach (var folder in SystemFontFolders())
+            if (Directory.Exists(folder))
+                count += RegisterDirectory(folder);
+        return count;
+    }
+
+    /// <summary>The folders operating systems keep fonts in (those that exist on this computer).</summary>
+    public static IReadOnlyList<string> SystemFontFolders()
+    {
+        var folders = new List<string>();
+        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        if (OperatingSystem.IsWindows())
+        {
+            folders.Add(Environment.GetFolderPath(Environment.SpecialFolder.Fonts));
+            folders.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Microsoft", "Windows", "Fonts"));
+        }
+        else if (OperatingSystem.IsMacOS())
+        {
+            folders.AddRange(["/System/Library/Fonts", "/Library/Fonts", Path.Combine(home, "Library", "Fonts")]);
+        }
+        else
+        {
+            folders.AddRange(["/usr/share/fonts", "/usr/local/share/fonts", Path.Combine(home, ".fonts"), Path.Combine(home, ".local", "share", "fonts")]);
+        }
+        return [.. folders.Where(f => f.Length > 0 && Directory.Exists(f))];
+    }
+
+    /// <summary>
+    /// Registers a font embedded in an assembly as a resource. The name may be the full resource name or its end
+    /// (<c>"Inter-Regular.ttf"</c> finds <c>"MyApp.Fonts.Inter-Regular.ttf"</c>).
+    /// </summary>
+    public FontFace RegisterEmbeddedResource(System.Reflection.Assembly assembly, string resourceName, int collectionIndex = 0)
+    {
+        ArgumentNullException.ThrowIfNull(assembly);
+        ArgumentException.ThrowIfNullOrEmpty(resourceName);
+        var names = assembly.GetManifestResourceNames();
+        var name = names.FirstOrDefault(n => n.Equals(resourceName, StringComparison.Ordinal))
+            ?? names.FirstOrDefault(n => n.EndsWith(resourceName, StringComparison.OrdinalIgnoreCase))
+            ?? throw new FileNotFoundException($"Assembly '{assembly.GetName().Name}' has no embedded resource '{resourceName}'. Resources: {string.Join(", ", names)}.");
+        using var stream = assembly.GetManifestResourceStream(name)!;
+        return Register(stream, collectionIndex);
+    }
 
     /// <summary>
     /// The best font for the requested family, weight and style, or <c>null</c> if the family does not exist.
@@ -228,4 +344,15 @@ public sealed class FontLibrary
     }
 
     private sealed record Entry(string Family, int Weight, bool Italic, Lazy<FontFace> Face);
+}
+
+/// <summary>A character is missing from the font and from all fallback fonts (see <see cref="FontLibrary.ThrowOnMissingGlyphs"/>).</summary>
+public sealed class MissingGlyphException(int codePoint, string family)
+    : Exception($"No font has a glyph for U+{codePoint:X4} '{char.ConvertFromUtf32(codePoint)}' (font '{family}' and its fallbacks). Register a font that has it and add it with FontLibrary.SetFallbackFamilies or TextStyle.WithFont(family, fallbacks).")
+{
+    /// <summary>Unicode code point of the character that no font has.</summary>
+    public int CodePoint { get; } = codePoint;
+
+    /// <summary>Family of the font the text asked for.</summary>
+    public string FontFamily { get; } = family;
 }
