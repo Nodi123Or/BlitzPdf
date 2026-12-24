@@ -52,7 +52,8 @@ for one thing at a time and look at the result.
 Assistants write layout code without seeing it. These checks find almost all mistakes:
 
 1. **Compile.** An invented method does not survive this step.
-2. **Generate the PDF** with normal, empty and very long data. A `LayoutException` says which page has a problem.
-3. **Look at it**, or convert the pages to pictures and let the assistant look at them.
+2. **Generate the PDF** with normal, empty and very long data. A `LayoutException` says which element does not fit.
+3. **Look at it.** `document.SaveImages(i => $"page-{i + 1}.png")` [writes the pages as pictures](export.md) that the
+   assistant can look at, and the [live preview](preview.md) shows every change in the browser.
 
 Error messages name the cause and often the solution. Give them to the assistant unchanged.

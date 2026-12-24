@@ -58,12 +58,14 @@ public sealed class SvgImage
         return new SvgImage(SvgParser.Parse(reader, Path.GetDirectoryName(full)));
     }
 
+    /// <summary>Loads an SVG document from the bytes of an .svg file. Images referenced by a relative path are not loaded (there is no folder to look in).</summary>
     public static SvgImage FromBytes(byte[] data)
     {
         ArgumentNullException.ThrowIfNull(data);
         return FromStream(new MemoryStream(data, writable: false));
     }
 
+    /// <summary>Loads an SVG document from a stream, which is left open (UTF-8 unless it starts with a byte order mark). Images referenced by a relative path are not loaded.</summary>
     public static SvgImage FromStream(Stream stream)
     {
         ArgumentNullException.ThrowIfNull(stream);

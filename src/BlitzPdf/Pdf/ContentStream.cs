@@ -18,7 +18,17 @@ internal sealed class ContentStream : IDisposable
     private PdfFontResource? _font;
     private double _fontSize;
 
+    // Opacity of fills and strokes (255 = opaque), with the values saved by q, so that it is always known:
+    // an opaque document then never writes a graphics state.
+    private byte _fillAlpha = 255;
+    private byte _strokeAlpha = 255;
+    private ushort[] _alphaStack = new ushort[16];
+    private int _depth;
+
     public ContentStream(int initialCapacity = 16 * 1024) => _b = new ByteBuffer(initialCapacity);
+
+    /// <summary>The document whose resources (graphics states for opacity) this content uses; without it colors are opaque.</summary>
+    public PdfDocumentWriter? Resources { get; set; }
 
     public ReadOnlySpan<byte> Bytes => _b.WrittenSpan;
 
@@ -27,6 +37,15 @@ internal sealed class ContentStream : IDisposable
     public void Clear()
     {
         _b.Clear();
+        ForgetState();
+        _fillAlpha = _strokeAlpha = 255;
+        _depth = 0;
+    }
+
+    /// <summary>Appends already written content (e.g. a part that was drawn aside while measuring).</summary>
+    public void Append(ReadOnlySpan<byte> content)
+    {
+        _b.Write(content);
         ForgetState();
     }
 
@@ -38,14 +57,50 @@ internal sealed class ContentStream : IDisposable
 
     public void Dispose() => _b.Dispose();
 
+    // ---- Marked content (tagged PDF; used only by Pdf/StructureTree.cs) -------------------------
+
+    /// <summary>Where the open <c>/Artifact</c> sequence of this stream starts, or -1 (see <see cref="StructureBuilder"/>).</summary>
+    internal int ArtifactStart = -1;
+
+    /// <summary>Length of the operator that opened the artifact sequence at <see cref="ArtifactStart"/>.</summary>
+    internal int ArtifactOpenLength;
+
+    /// <summary>Writes operators as they are (marked-content operators do not touch the graphics state).</summary>
+    internal void Raw(ReadOnlySpan<byte> operators) => _b.Write(operators);
+
+    /// <summary><c>/Tag &lt;&lt;/MCID n&gt;&gt; BDC</c>.</summary>
+    internal void BeginMarkedContent(string tag, int mcid)
+    {
+        _b.Write((byte)'/');
+        _b.WriteAscii(tag);
+        _b.Write("<</MCID "u8);
+        _b.WriteInt(mcid);
+        _b.Write(">>BDC\n"u8);
+    }
+
+    /// <summary>Drops everything written after <paramref name="length"/> (only marked-content operators are ever dropped).</summary>
+    internal void Truncate(int length) => _b.Truncate(length);
+
     // ---- Graphics state ------------------------------------------------------------------------
 
-    public void SaveState() => _b.Write("q\n"u8);
+    public void SaveState()
+    {
+        _b.Write("q\n"u8);
+        if (_depth == _alphaStack.Length)
+            Array.Resize(ref _alphaStack, _depth * 2);
+        _alphaStack[_depth++] = (ushort)(_fillAlpha << 8 | _strokeAlpha);
+    }
 
     public void RestoreState()
     {
         _b.Write("Q\n"u8);
         ForgetState();
+        if (_depth > 0)
+        {
+            var saved = _alphaStack[--_depth];
+            _fillAlpha = (byte)(saved >> 8);
+            _strokeAlpha = (byte)saved;
+        }
     }
 
     /// <summary>Concatenates a transformation onto the CTM (<c>a b c d e f cm</c>).</summary>
@@ -97,14 +152,41 @@ internal sealed class ContentStream : IDisposable
             return;
         _fillColor = color;
         _fillColorKnown = true;
+        if (color.A != _fillAlpha)
+            SetFillAlpha(color.A);
         WriteColor(color);
         _b.Write("rg\n"u8);
     }
 
     public void SetStrokeColor(Color color)
     {
+        if (color.A != _strokeAlpha)
+            SetStrokeAlpha(color.A);
         WriteColor(color);
         _b.Write("RG\n"u8);
+    }
+
+    private void SetFillAlpha(byte alpha)
+    {
+        if (Resources is not { } resources)
+            return;
+        _fillAlpha = alpha;
+        SetGraphicsState(resources.GetFillAlphaState(alpha));
+    }
+
+    private void SetStrokeAlpha(byte alpha)
+    {
+        if (Resources is not { } resources)
+            return;
+        _strokeAlpha = alpha;
+        SetGraphicsState(resources.GetStrokeAlphaState(alpha));
+    }
+
+    /// <summary>Opacity (0–1) of everything painted until the matching <see cref="RestoreState"/>: call right after <see cref="SaveState"/>.</summary>
+    public void SetOpacity(double opacity)
+    {
+        if (Resources is { } resources)
+            SetGraphicsState(resources.GetAlphaState(opacity, opacity));
     }
 
     // ---- Paths ---------------------------------------------------------------------------------
@@ -133,6 +215,31 @@ internal sealed class ContentStream : IDisposable
     {
         Real(x); Real(y); Real(width); Real(height);
         _b.Write("re\n"u8);
+    }
+
+    /// <summary>
+    /// A rectangle with rounded corners (radii: top left, top right, bottom right, bottom left; clockwise in coordinates
+    /// where y points down). Zero radii give a plain rectangle.
+    /// </summary>
+    public void RoundedRectangle(double x, double y, double width, double height, double tl, double tr, double br, double bl)
+    {
+        if (tl <= 0 && tr <= 0 && br <= 0 && bl <= 0)
+        {
+            Rectangle(x, y, width, height);
+            return;
+        }
+        const double K = 0.5522847498307936; // distance of the control points for a quarter circle
+        double right = x + width, bottom = y + height;
+        MoveTo(x + tl, y);
+        LineTo(right - tr, y);
+        if (tr > 0) CurveTo(right - tr + tr * K, y, right, y + tr - tr * K, right, y + tr);
+        LineTo(right, bottom - br);
+        if (br > 0) CurveTo(right, bottom - br + br * K, right - br + br * K, bottom, right - br, bottom);
+        LineTo(x + bl, bottom);
+        if (bl > 0) CurveTo(x + bl - bl * K, bottom, x, bottom - bl + bl * K, x, bottom - bl);
+        LineTo(x, y + tl);
+        if (tl > 0) CurveTo(x, y + tl - tl * K, x + tl - tl * K, y, x + tl, y);
+        ClosePath();
     }
 
     public void Fill() => _b.Write("f\n"u8);

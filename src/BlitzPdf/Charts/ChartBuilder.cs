@@ -31,9 +31,13 @@ public enum ChartLegendPosition
     /// <summary>At the bottom when the chart has several series or is a pie; otherwise no legend.</summary>
     Auto,
 
+    /// <summary>Above the plot.</summary>
     Top,
+    /// <summary>Below the plot.</summary>
     Bottom,
+    /// <summary>To the right of the plot.</summary>
     Right,
+    /// <summary>No legend.</summary>
     None,
 }
 
@@ -96,12 +100,14 @@ public sealed class ChartBuilder
         return this;
     }
 
+    /// <summary>Where the legend is drawn (default <see cref="ChartLegendPosition.Auto"/>).</summary>
     public ChartBuilder Legend(ChartLegendPosition position)
     {
         LegendPosition = Enum.IsDefined(position) ? position : throw new ArgumentOutOfRangeException(nameof(position));
         return this;
     }
 
+    /// <summary>How column, bar and area series share a category (default <see cref="ChartStacking.None"/>).</summary>
     public ChartBuilder Stacking(ChartStacking stacking)
     {
         StackingMode = Enum.IsDefined(stacking) ? stacking : throw new ArgumentOutOfRangeException(nameof(stacking));
@@ -152,15 +158,19 @@ public sealed class ChartBuilder
 
     // ---- Series --------------------------------------------------------------------------------------
 
+    /// <summary>Adds a series of vertical columns: one per item, <paramref name="argument"/> gives its category and <paramref name="value"/> its height.</summary>
     public ChartSeries Column<T, TValue>(IEnumerable<T> items, Func<T, string> argument, Func<T, TValue> value)
         where TValue : INumberBase<TValue> => Add(ChartSeriesType.Column, items, argument, value);
 
+    /// <summary>Adds a series of horizontal bars: one per item, <paramref name="argument"/> gives its category and <paramref name="value"/> its length.</summary>
     public ChartSeries Bar<T, TValue>(IEnumerable<T> items, Func<T, string> argument, Func<T, TValue> value)
         where TValue : INumberBase<TValue> => Add(ChartSeriesType.Bar, items, argument, value);
 
+    /// <summary>Adds a line series: one point per item, <paramref name="argument"/> gives its category and <paramref name="value"/> its height.</summary>
     public ChartSeries Line<T, TValue>(IEnumerable<T> items, Func<T, string> argument, Func<T, TValue> value)
         where TValue : INumberBase<TValue> => Add(ChartSeriesType.Line, items, argument, value);
 
+    /// <summary>Adds an area series (a line with the area below it filled): one point per item, <paramref name="argument"/> gives its category and <paramref name="value"/> its height.</summary>
     public ChartSeries Area<T, TValue>(IEnumerable<T> items, Func<T, string> argument, Func<T, TValue> value)
         where TValue : INumberBase<TValue> => Add(ChartSeriesType.Area, items, argument, value);
 
@@ -276,6 +286,7 @@ public sealed class ChartSeries
 {
     internal ChartSeries(ChartSeriesType type) => Type = type;
 
+    /// <summary>Kind of the series; set by the <see cref="ChartBuilder"/> method that created it.</summary>
     public ChartSeriesType Type { get; }
 
     internal List<string> Arguments { get; } = [];
@@ -305,6 +316,7 @@ public sealed class ChartSeries
         return this;
     }
 
+    /// <summary>Series color from hex notation (see <see cref="BlitzPdf.Color.FromHex"/>).</summary>
     public ChartSeries Color(string hex) => Color(BlitzPdf.Color.FromHex(hex));
 
     /// <summary>Dashed line (line and area series).</summary>

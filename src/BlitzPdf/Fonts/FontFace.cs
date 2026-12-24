@@ -170,10 +170,13 @@ public sealed class FontFace
         }
     }
 
+    /// <summary>Parses a font file (.ttf, .otf or one font of a .ttc collection, chosen by <paramref name="collectionIndex"/>).</summary>
     public static FontFace Load(string path, int collectionIndex = 0) => Load(File.ReadAllBytes(path), collectionIndex);
 
+    /// <summary>Parses a font from a stream, read to its end and left open (see <see cref="Load(byte[], int)"/>).</summary>
     public static FontFace Load(Stream stream, int collectionIndex = 0)
     {
+        ArgumentNullException.ThrowIfNull(stream);
         using var ms = new MemoryStream();
         stream.CopyTo(ms);
         return Load(ms.ToArray(), collectionIndex);
@@ -184,57 +187,79 @@ public sealed class FontFace
     /// <summary>Unique ID within the process (key for caches).</summary>
     public int Id { get; }
 
+    /// <summary>Family name from the name table, e.g. "Lato".</summary>
     public string FamilyName { get; }
+    /// <summary>Style (subfamily) name from the name table, e.g. "Bold Italic".</summary>
     public string StyleName { get; }
+    /// <summary>PostScript name, reduced to the characters a PDF name allows; made of the family and style names when the font has none.</summary>
     public string PostScriptName { get; }
 
     /// <summary>100 (Thin) – 900 (Black); 400 = Regular, 700 = Bold.</summary>
     public int Weight { get; }
+    /// <summary>Whether the font is italic (OS/2 fsSelection or head macStyle).</summary>
     public bool IsItalic { get; }
+    /// <summary>Whether all glyphs have the same width (post table); false when the font has no post table.</summary>
     public bool IsFixedPitch { get; }
 
     /// <summary>True for OpenType with CFF outlines (embedded whole, without subsetting).</summary>
     public bool IsCff { get; }
 
+    /// <summary>Font units per em (16–16384; usually 1000 or 2048). Metrics in font units are divided by it and multiplied by the font size.</summary>
     public int UnitsPerEm { get; }
+    /// <summary>Number of glyphs in the font.</summary>
     public int NumGlyphs { get; }
 
-    /// <summary>hhea metrics (used for the line height).</summary>
+    /// <summary>hhea ascender: distance from the baseline to the highest point (used for the line height).</summary>
     public short Ascender { get; }
+    /// <summary>hhea descender: distance from the baseline to the lowest point, normally negative.</summary>
     public short Descender { get; }
+    /// <summary>hhea line gap: extra space between lines.</summary>
     public short LineGap { get; }
 
-    /// <summary>OS/2 typo metrics.</summary>
+    /// <summary>OS/2 typographic ascender; the hhea value when the font has no OS/2 table.</summary>
     public short TypoAscender { get; }
+    /// <summary>OS/2 typographic descender, normally negative; the hhea value when the font has no OS/2 table.</summary>
     public short TypoDescender { get; }
+    /// <summary>OS/2 typographic line gap; the hhea value when the font has no OS/2 table.</summary>
     public short TypoLineGap { get; }
+    /// <summary>OS/2 usWinAscent; the hhea ascender when the font has no OS/2 table.</summary>
     public int WinAscent { get; }
+    /// <summary>OS/2 usWinDescent, a positive distance below the baseline; the negated hhea descender when the font has no OS/2 table.</summary>
     public int WinDescent { get; }
 
+    /// <summary>Height of capital letters; 70 % of the ascender when the font does not say.</summary>
     public short CapHeight { get; }
+    /// <summary>Height of lowercase letters such as "x"; 50 % of the ascender when the font does not say.</summary>
     public short XHeight { get; }
+    /// <summary>Slant in degrees counterclockwise from the vertical (post table): 0 for upright fonts, negative for fonts that lean to the right.</summary>
     public double ItalicAngle { get; }
+    /// <summary>Position of the underline relative to the baseline (post table), normally negative.</summary>
     public short UnderlinePosition { get; }
+    /// <summary>Thickness of the underline; 1/20 em when the font does not say.</summary>
     public short UnderlineThickness { get; }
+    /// <summary>Position of the strikeout line above the baseline; half of <see cref="XHeight"/> when the font does not say.</summary>
     public short StrikeoutPosition { get; }
+    /// <summary>Thickness of the strikeout line; <see cref="UnderlineThickness"/> when the font does not say.</summary>
     public short StrikeoutSize { get; }
+    /// <summary>Bounding box of all glyphs (head table).</summary>
     public FontBoundingBox BoundingBox { get; }
 
     /// <summary>OS/2 fsType: embedding permissions (0 = unrestricted).</summary>
     public int EmbeddingFlags { get; }
 
+    /// <summary>PostScript name, family, style and weight, for diagnostics.</summary>
     public override string ToString() => $"{PostScriptName} ({FamilyName} {StyleName}, {Weight}{(IsItalic ? " italic" : "")})";
 
     // ---- Glyphs and measurement ---------------------------------------------------------------
 
-    /// <summary>Glyph ID for a Unicode code point; 0 (.notdef) if the font does not have it.</summary>
-    /// <summary>Glyph for a character (0 = .notdef). A corrupted cmap must not yield a glyph outside the font.</summary>
+    /// <summary>Glyph ID for a Unicode code point; 0 (.notdef) if the font does not have it or its cmap points outside the font.</summary>
     public ushort GetGlyphId(int codePoint)
     {
         var glyph = _cmap.Get(codePoint);
         return glyph < NumGlyphs ? glyph : (ushort)0;
     }
 
+    /// <summary>Whether the font has a glyph for the Unicode code point.</summary>
     public bool HasGlyph(int codePoint) => GetGlyphId(codePoint) != 0;
 
     /// <summary>Glyph IDs of the code points 0–127 (text shaping looks up almost only these).</summary>
@@ -323,6 +348,31 @@ public sealed class FontFace
         table = default;
         return false;
     }
+
+    /// <summary>A table as memory (for parsers that keep the table and read it lazily).</summary>
+    internal bool TryTableMemory(string tag, out ReadOnlyMemory<byte> table)
+    {
+        var found = _tables.TryGetValue(Tag(tag), out var rec);
+        table = found ? Data.Slice(rec.Offset, rec.Length) : default;
+        return found;
+    }
+
+    /// <summary>OpenType Layout (GSUB, GPOS, GDEF) for complex text shaping; parsed only on first use.</summary>
+    internal OpenType.OpenTypeLayout Layout
+    {
+        get
+        {
+            var layout = Volatile.Read(ref _layout);
+            if (layout is null)
+            {
+                Interlocked.CompareExchange(ref _layout, new OpenType.OpenTypeLayout(this), null);
+                layout = _layout!;
+            }
+            return layout;
+        }
+    }
+
+    private OpenType.OpenTypeLayout? _layout;
 
     internal ReadOnlySpan<byte> Table(string tag) =>
         TryTable(tag, out var table) ? table : throw new FontFormatException($"Required table '{tag}' is missing.");
@@ -432,6 +482,17 @@ public sealed class FontFace
 
         // Typographic family (16) groups all weights under one name ("Lato" instead of "Lato Semibold").
         family = f16 ?? f1 ?? "Unknown";
+        // Some fonts put the width in the style ("Arial" + "Narrow Bold"): such a face must not replace the normal
+        // one of the family, so the width becomes part of the family name ("Arial Narrow").
+        if (f16 is not null && f17 is not null)
+        {
+            foreach (var word in f17.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+            {
+                if (word is "Narrow" or "Condensed" or "Compressed" or "Extended" or "Expanded" or "Wide"
+                    && !family.Contains(word, StringComparison.OrdinalIgnoreCase))
+                    family = $"{family} {word}";
+            }
+        }
         subfamily = f17 ?? f2 ?? "Regular";
         postScript = f6;
     }
@@ -457,6 +518,8 @@ public readonly record struct FontBoundingBox(short XMin, short YMin, short XMax
 /// <summary>The font file is invalid, corrupted or unsupported.</summary>
 public sealed class FontFormatException : Exception
 {
+    /// <summary>Creates the exception with a message.</summary>
     public FontFormatException(string message) : base(message) { }
+    /// <summary>Creates the exception with a message and the exception that caused it.</summary>
     public FontFormatException(string message, Exception inner) : base(message, inner) { }
 }

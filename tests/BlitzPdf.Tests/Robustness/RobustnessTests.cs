@@ -158,7 +158,7 @@ public sealed class RobustnessTests
         })));
         Assert.Contains("does not fit", ex.Message, StringComparison.Ordinal);
 
-        Assert.Throws<LayoutException>(() => Pdf(box => box.KeepTogether().Text(string.Join("\n", Enumerable.Range(0, 200)))));
+        Assert.Throws<LayoutException>(() => Pdf(box => box.ShowEntire().Text(string.Join("\n", Enumerable.Range(0, 200)))));
     }
 
     [Fact]
@@ -311,7 +311,7 @@ public sealed class RobustnessTests
     [Theory]
     [InlineData("0 100")]
     [InlineData("100 -5")]
-    [InlineData("A7")]
+    [InlineData("A77")]
     public void Invalid_page_size_in_template_is_template_error(string size)
     {
         var xml = $"<document><page size=\"{size}\"><content><text>a</text></content></page></document>";

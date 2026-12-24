@@ -93,6 +93,12 @@ public sealed class PdfTemplate
         var document = new PdfDocument();
         if (_document.Fonts is { } fonts)
             document.Fonts = fonts;
+        document.ImageRasterDpi = _document.ImageDpi;
+        document.ImageCompressionQuality = _document.ImageQuality;
+        document.PdfA = _document.PdfA;
+        document.PdfUA = _document.PdfUA;
+        document.Tagged = _document.Tagged;
+        document.OutlineFromHeadings = _document.OutlineFromHeadings;
         var info = document.Info;
         foreach (var (name, (value, location)) in _document.Info)
         {
@@ -104,6 +110,7 @@ public sealed class PdfTemplate
                 case "keywords": info.Keywords = value.Evaluate(null, ctx); break;
                 case "creator": info.Creator = value.Evaluate(null, ctx); break;
                 case "producer": info.Producer = value.Evaluate(null, ctx); break;
+                case "language": info.Language = value.Evaluate(null, ctx); break;
                 case "creation-date": info.CreationDate = ToDate(name, value.EvaluateItem(null, ctx), location); break;
                 case "modified-date": info.ModifiedDate = ToDate(name, value.EvaluateItem(null, ctx), location); break;
             }
@@ -157,6 +164,30 @@ public sealed class PdfTemplate
         {
             // Image error with its template location (otherwise the user does not know which <image> is at fault).
             throw new TemplateException($"<image src>: {e.Message}", location, e);
+        }
+    }
+
+    /// <summary>The content of an attachment from a value: bytes, or a path relative to the template folder (then also its file name).</summary>
+    internal (byte[] Data, string? FileName) ResolveAttachment(DataItem value, SourceLocation location)
+    {
+        try
+        {
+            switch (value.Value)
+            {
+                case byte[] bytes:
+                    return (bytes, null);
+                case string { Length: > 0 } path:
+                    var file = TemplatePaths.ResolveFile(_baseDirectory, path);
+                    return (File.ReadAllBytes(file), Path.GetFileName(file));
+                case null or string:
+                    throw new TemplateException("<attachment src> is empty.", location);
+                default:
+                    throw new TemplateException($"<attachment src>: a value of type {value.Value.GetType().Name} is not a file (expected byte[] or a path).", location);
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            throw new TemplateException($"<attachment src>: {e.Message}", location, e);
         }
     }
 

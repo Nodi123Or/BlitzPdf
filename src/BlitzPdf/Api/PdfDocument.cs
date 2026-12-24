@@ -26,9 +26,10 @@ namespace BlitzPdf;
 /// </code>
 /// The description can be rendered multiple times (<see cref="WriteTo(Stream)"/>); it is laid out anew each time.
 /// </summary>
-public sealed class PdfDocument
+public sealed partial class PdfDocument
 {
     private readonly List<Page> _pages = [];
+    private bool _usesSectionPages;
 
     /// <summary>Metadata (title, author, dates…).</summary>
     public DocumentInfo Info { get; } = new();
@@ -49,6 +50,34 @@ public sealed class PdfDocument
     /// </summary>
     public bool ObjectStreams { get; set; } = true;
 
+    /// <summary>
+    /// Images drawn smaller than their pixels allow are embedded downscaled to this resolution (pixels per inch), which
+    /// can make a document with large photos many times smaller. 0 (default) = images are embedded as they are.
+    /// <see cref="Images.Image.WithRasterDpi"/> on an image wins.
+    /// </summary>
+    public int ImageRasterDpi { get; set => field = value >= 0 ? value : throw new ArgumentOutOfRangeException(nameof(value)); }
+
+    /// <summary>
+    /// How images that are not JPEG files already are compressed: <see cref="Images.ImageCompressionQuality.Best"/>
+    /// (default) is lossless, the other levels store them as JPEG.
+    /// <see cref="Images.Image.WithCompressionQuality(Images.ImageCompressionQuality)"/> on an image wins.
+    /// </summary>
+    public Images.ImageCompressionQuality ImageCompressionQuality { get; set; }
+
+    private PdfDocumentWriter CreateWriter(Stream output, PdfWriterOptions options) => new(output, options)
+    {
+        ImageRasterDpi = ImageRasterDpi,
+        ImageCompressionQuality = ImageCompressionQuality switch
+        {
+            Images.ImageCompressionQuality.VeryHigh => 90,
+            Images.ImageCompressionQuality.High => 75,
+            Images.ImageCompressionQuality.Medium => 50,
+            Images.ImageCompressionQuality.Low => 25,
+            Images.ImageCompressionQuality.VeryLow => 10,
+            _ => 0,
+        },
+    };
+
     /// <summary>Page definitions (sections) in the order they were added.</summary>
     public IReadOnlyList<Page> Pages => _pages;
 
@@ -60,10 +89,62 @@ public sealed class PdfDocument
     {
         ArgumentNullException.ThrowIfNull(compose);
         var page = new Page();
-        compose(page);
+        var outer = RichText.SectionPagesUsed;
+        RichText.SectionPagesUsed = false;
+        try
+        {
+            compose(page);
+            _usesSectionPages |= RichText.SectionPagesUsed;
+        }
+        finally
+        {
+            RichText.SectionPagesUsed = outer;
+        }
         _pages.Add(page);
         return this;
     }
+
+    /// <summary>
+    /// Where the boxes marked with <see cref="Box.CapturePosition"/> were drawn in the last rendering of this document,
+    /// by name (a box split across pages has one entry per page). Empty before the first rendering.
+    /// </summary>
+    public IReadOnlyDictionary<string, IReadOnlyList<ContentPosition>> CapturedPositions { get; private set; } =
+        new Dictionary<string, IReadOnlyList<ContentPosition>>();
+
+    /// <summary>
+    /// One document made of the pages of several, in the given order. Every part keeps its own text style and fonts;
+    /// metadata and settings are those of the first document.
+    /// </summary>
+    /// <param name="continuousPageNumbers">
+    /// true: pages are numbered through the whole result. false (default): every document keeps its own numbering and
+    /// page count.
+    /// </param>
+    public static PdfDocument Merge(IEnumerable<PdfDocument> documents, bool continuousPageNumbers = false)
+    {
+        ArgumentNullException.ThrowIfNull(documents);
+        PdfDocument? merged = null;
+        foreach (var document in documents)
+        {
+            ArgumentNullException.ThrowIfNull(document, nameof(documents));
+            if (merged is null)
+            {
+                merged = new PdfDocument
+                {
+                    TextStyle = document.TextStyle, Fonts = document.Fonts, Compression = document.Compression, ObjectStreams = document.ObjectStreams,
+                    ImageRasterDpi = document.ImageRasterDpi, ImageCompressionQuality = document.ImageCompressionQuality,
+                };
+                document.Info.CopyTo(merged.Info);
+                document.CopyStandardsTo(merged);
+            }
+            for (var i = 0; i < document._pages.Count; i++)
+                merged._pages.Add(document._pages[i].For(document, restart: i == 0 && !continuousPageNumbers));
+            merged._usesSectionPages |= document._usesSectionPages;
+        }
+        return merged ?? throw new ArgumentException("There are no documents to merge.", nameof(documents));
+    }
+
+    /// <inheritdoc cref="Merge(IEnumerable{PdfDocument}, bool)"/>
+    public static PdfDocument Merge(params PdfDocument[] documents) => Merge(documents, false);
 
     /// <inheritdoc cref="AddPage(Action{Page})"/>
     public PdfDocument AddPage(PageSize size, Margins margin, Action<Page> compose) => AddPage(p =>
@@ -81,16 +162,45 @@ public sealed class PdfDocument
         ArgumentNullException.ThrowIfNull(output);
         if (_pages.Count == 0)
             throw new InvalidOperationException("The document has no pages (call AddPage).");
+        CheckStandards();
 
-        using var writer = new PdfDocumentWriter(output, new PdfWriterOptions { Compression = Compression, ObjectStreams = ObjectStreams });
+        var state = new DocumentState();
+        if (_usesSectionPages)
+        {
+            // Text prints the pages of sections, which are known only after the layout: the document is laid out once
+            // aside (nothing is compressed or kept), and the real pass prints the numbers found there.
+            var first = new DocumentState();
+            using (var dry = new PdfDocumentWriter(Stream.Null, new PdfWriterOptions { Compression = CompressionLevel.NoCompression, ObjectStreams = false }))
+            {
+                DocumentRenderer.Render(dry, BuildSections(inspect: false), null, first);
+                dry.Close();
+            }
+            state.KnownSections = first.Sections;
+        }
+
+        using var writer = CreateWriter(output, new PdfWriterOptions { Compression = Compression, ObjectStreams = ObjectStreams });
         Info.CopyTo(writer.Metadata);
+        ApplyStandards(writer);
+        DocumentRenderer.Render(writer, BuildSections(), trace, state);
+        writer.Close();
 
-        var context = new BuildContext(TextStyle, Fonts, new StyleMemo());
+        var positions = new Dictionary<string, IReadOnlyList<ContentPosition>>(state.Positions.Count, StringComparer.Ordinal);
+        foreach (var (id, list) in state.Positions)
+            positions[id] = list;
+        CapturedPositions = positions;
+    }
+
+    /// <summary>Set by the live preview: records where every box is drawn.</summary>
+    internal Preview.PreviewInspector? Inspector { get; set; }
+
+    private List<PageTemplate> BuildSections(bool inspect = true)
+    {
+        var memo = new StyleMemo { Inspector = inspect ? Inspector : null };
+        var context = new BuildContext(TextStyle, Fonts, memo);
         var sections = new List<PageTemplate>(_pages.Count);
         foreach (var page in _pages)
-            sections.Add(page.Build(context));
-        DocumentRenderer.Render(writer, sections, trace);
-        writer.Close();
+            sections.Add(page.Build(page.Source is { } source && !ReferenceEquals(source, this) ? new BuildContext(source.TextStyle, source.Fonts, memo) : context));
+        return sections;
     }
 
     /// <summary>The PDF as a byte array.</summary>
@@ -108,14 +218,31 @@ public sealed class PdfDocument
         using var file = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 16);
         WriteTo(file);
     }
+
+    /// <summary>
+    /// Saves the PDF and opens it in the default PDF viewer: handy while designing a document.
+    /// Without a path the file goes to the temporary folder.
+    /// </summary>
+    /// <returns>Path of the saved file.</returns>
+    public string SaveAndOpen(string? path = null)
+    {
+        path ??= Path.Combine(Path.GetTempPath(), $"blitzpdf-{Guid.NewGuid():N}.pdf");
+        Save(path);
+        using var process = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Path.GetFullPath(path)) { UseShellExecute = true });
+        return path;
+    }
 }
 
 /// <summary>Document metadata (Document Information dictionary).</summary>
 public sealed class DocumentInfo
 {
+    /// <summary>Document title (null = not written).</summary>
     public string? Title { get; set; }
+    /// <summary>Name of the author (null = not written).</summary>
     public string? Author { get; set; }
+    /// <summary>Subject of the document (null = not written).</summary>
     public string? Subject { get; set; }
+    /// <summary>Keywords, as one string (null = not written).</summary>
     public string? Keywords { get; set; }
 
     /// <summary>Application that created the content.</summary>
@@ -124,8 +251,19 @@ public sealed class DocumentInfo
     /// <summary>Defaults to "BlitzPdf x.y.z".</summary>
     public string Producer { get; set; } = BlitzPdfInfo.Producer;
 
+    /// <summary>When the document was created; null = no creation date is written (it is not set to the current time).</summary>
     public DateTimeOffset? CreationDate { get; set; }
+    /// <summary>When the document was last modified; null = no modification date is written.</summary>
     public DateTimeOffset? ModifiedDate { get; set; }
+
+    /// <summary>Language of the text as a BCP 47 tag (<c>"en-US"</c>, <c>"bs"</c>): used by screen readers and text search.</summary>
+    public string? Language { get; set; }
+
+    internal void CopyTo(DocumentInfo other)
+    {
+        (other.Title, other.Author, other.Subject, other.Keywords, other.Creator, other.Producer, other.CreationDate, other.ModifiedDate, other.Language) =
+            (Title, Author, Subject, Keywords, Creator, Producer, CreationDate, ModifiedDate, Language);
+    }
 
     internal void CopyTo(PdfMetadata m)
     {
@@ -137,20 +275,26 @@ public sealed class DocumentInfo
         m.Producer = Producer;
         m.CreationDate = CreationDate;
         m.ModifiedDate = ModifiedDate;
+        m.Language = Language;
     }
 }
 
 /// <summary>Page margins in pt. A number converts implicitly to equal margins on all four sides.</summary>
 public readonly record struct Margins(double Top, double Right, double Bottom, double Left)
 {
+    /// <summary>Top margin in pt (finite, not negative).</summary>
     public double Top { get; init; } = Guard.Length(Top);
 
+    /// <summary>Right margin in pt (finite, not negative).</summary>
     public double Right { get; init; } = Guard.Length(Right);
 
+    /// <summary>Bottom margin in pt (finite, not negative).</summary>
     public double Bottom { get; init; } = Guard.Length(Bottom);
 
+    /// <summary>Left margin in pt (finite, not negative).</summary>
     public double Left { get; init; } = Guard.Length(Left);
 
+    /// <summary>Equal margins of <paramref name="all"/> pt on all four sides.</summary>
     public static implicit operator Margins(double all) => new(all, all, all, all);
 
     /// <summary>Vertical (top/bottom) and horizontal (left/right) margins.</summary>
@@ -166,6 +310,7 @@ public sealed class Page
     /// <summary>Page size; defaults to A4 portrait.</summary>
     public PageSize Size { get; set; } = PageSize.A4;
 
+    /// <summary>Page margins in pt; defaults to 28 pt (about 1 cm) on all sides.</summary>
     public Margins Margin { get; set; } = 28;
 
     /// <summary>Background color of the whole page (null = no background).</summary>
@@ -182,6 +327,45 @@ public sealed class Page
     public Action<BackdropBuilder, PageInfo>? Backdrop { get; set; }
 
     /// <summary>
+    /// Layers over the whole page, painted above everything else (a "DRAFT" stamp, a frame…). Composed for each page,
+    /// like <see cref="Backdrop"/>.
+    /// </summary>
+    public Action<BackdropBuilder, PageInfo>? Foreground { get; set; }
+
+    /// <summary>
+    /// The page shrinks to its content, but not below this size (null = pages are exactly <see cref="Size"/>, or
+    /// <see cref="MaxSize"/> when that is set).
+    /// </summary>
+    public PageSize? MinSize { get; set; }
+
+    /// <summary>The page grows with its content up to this size (null = up to <see cref="Size"/>). Used together with <see cref="MinSize"/>.</summary>
+    public PageSize? MaxSize { get; set; }
+
+    /// <summary>
+    /// A page of the given width that is as long as its content (a receipt, a label roll): up to
+    /// <see cref="PageSize.MaxDimension"/>, after which the content continues on another page.
+    /// </summary>
+    public void ContinuousSize(double width, double minHeight = 1)
+    {
+        MinSize = new PageSize(width, minHeight);
+        MaxSize = new PageSize(width, PageSize.MaxDimension);
+    }
+
+    /// <summary>The document this section was merged from (its style and fonts apply), or null.</summary>
+    internal PdfDocument? Source { get; private set; }
+
+    private bool _restart;
+
+    /// <summary>A copy of this section that belongs to another document (see <see cref="PdfDocument.Merge(PdfDocument[])"/>).</summary>
+    internal Page For(PdfDocument source, bool restart)
+    {
+        var copy = (Page)MemberwiseClone();
+        copy.Source = Source ?? source;
+        copy._restart = restart;
+        return copy;
+    }
+
+    /// <summary>
     /// Page numbers start at 1 again with this section. The total page count then covers the pages up to the next
     /// section that restarts the numbers.
     /// </summary>
@@ -190,19 +374,25 @@ public sealed class Page
     /// <summary>Text style modification for this section (e.g. <c>s => s.WithSize(9)</c>).</summary>
     public Func<TextStyle, TextStyle>? TextStyle { get; set; }
 
+    /// <summary>Content repeated at the top of every page of the section.</summary>
     public Box Header { get; } = new();
 
+    /// <summary>Main content; it flows across as many pages as it needs.</summary>
     public Box Content { get; } = new();
 
+    /// <summary>Content repeated at the bottom of every page of the section.</summary>
     public Box Footer { get; } = new();
 
     internal PageTemplate Build(BuildContext context)
     {
         if (TextStyle is { } modify)
             context = context with { Style = context.Apply(modify, context.Style) };
+        if (MinSize is { } min && (min.Width > (MaxSize ?? Size).Width || min.Height > (MaxSize ?? Size).Height))
+            throw new InvalidOperationException("MinSize of a page is larger than its maximum size (MaxSize, or Size).");
         return new PageTemplate
         {
-            Size = Size,
+            Size = MaxSize ?? Size,
+            MinSize = MinSize ?? (MaxSize is null ? null : Size),
             MarginTop = Margin.Top,
             MarginRight = Margin.Right,
             MarginBottom = Margin.Bottom,
@@ -216,7 +406,15 @@ public sealed class Page
                     return layers.Build(context);
                 }
                 : null,
-            RestartPageNumbers = RestartPageNumbers,
+            Foreground = Foreground is { } foreground
+                ? info =>
+                {
+                    var layers = new BackdropBuilder();
+                    foreground(layers, info);
+                    return layers.Build(context);
+                }
+                : null,
+            RestartPageNumbers = RestartPageNumbers || _restart,
             Header = Header.IsEmpty ? null : Header.Build(context),
             Content = Content.Build(context),
             Footer = Footer.IsEmpty ? null : Footer.Build(context),
@@ -243,8 +441,10 @@ public sealed class BackdropBuilder
 /// <summary>A page within its section: its number (1-based) and the number of pages of the section.</summary>
 public readonly record struct PageInfo(int Number, int Count)
 {
+    /// <summary>Whether this is the first page of its section.</summary>
     public bool IsFirst => Number == 1;
 
+    /// <summary>Whether this is the last page of its section.</summary>
     public bool IsLast => Number == Count;
 }
 
@@ -264,6 +464,9 @@ internal readonly record struct BuildContext(TextStyle Style, FontLibrary Fonts,
 /// </summary>
 internal sealed class StyleMemo
 {
+    /// <summary>Set by the live preview (see <see cref="Preview.PreviewInspector"/>); null otherwise.</summary>
+    public Preview.PreviewInspector? Inspector { get; init; }
+
     private sealed record Entry(Func<TextStyle, TextStyle> Modify, TextStyle Style, TextStyle Result);
 
     // Entries are immutable and the slots are only ever replaced, so threads can read and write without a lock.

@@ -27,6 +27,20 @@
     <xs:attribute name="strike" type="xs:string" />
     <xs:attribute name="letter-spacing" type="xs:string" />
     <xs:attribute name="line-height" type="xs:string" />
+    <xs:attribute name="text-background" type="xs:string" />
+    <xs:attribute name="overline" type="xs:string" />
+    <xs:attribute name="decoration-color" type="xs:string" />
+    <xs:attribute name="decoration-thickness" type="xs:string" />
+    <xs:attribute name="decoration-style" type="xs:string" />
+    <xs:attribute name="position" type="xs:string" />
+    <xs:attribute name="word-spacing" type="xs:string" />
+    <xs:attribute name="paragraph-spacing" type="xs:string" />
+    <xs:attribute name="first-line-indent" type="xs:string" />
+    <xs:attribute name="max-lines" type="xs:string" />
+    <xs:attribute name="ellipsis" type="xs:string" />
+    <xs:attribute name="break-anywhere" type="xs:string" />
+    <xs:attribute name="direction" type="xs:string" />
+    <xs:attribute name="font-features" type="xs:string" />
   </xs:attributeGroup>
 
   <!-- on <page>, 'size' is the page size -->
@@ -41,6 +55,20 @@
     <xs:attribute name="color" type="xs:string" />
     <xs:attribute name="letter-spacing" type="xs:string" />
     <xs:attribute name="line-height" type="xs:string" />
+    <xs:attribute name="text-background" type="xs:string" />
+    <xs:attribute name="overline" type="xs:string" />
+    <xs:attribute name="decoration-color" type="xs:string" />
+    <xs:attribute name="decoration-thickness" type="xs:string" />
+    <xs:attribute name="decoration-style" type="xs:string" />
+    <xs:attribute name="position" type="xs:string" />
+    <xs:attribute name="word-spacing" type="xs:string" />
+    <xs:attribute name="paragraph-spacing" type="xs:string" />
+    <xs:attribute name="first-line-indent" type="xs:string" />
+    <xs:attribute name="max-lines" type="xs:string" />
+    <xs:attribute name="ellipsis" type="xs:string" />
+    <xs:attribute name="break-anywhere" type="xs:string" />
+    <xs:attribute name="direction" type="xs:string" />
+    <xs:attribute name="font-features" type="xs:string" />
   </xs:attributeGroup>
 
   <xs:attributeGroup name="margin">
@@ -79,13 +107,64 @@
     <xs:attribute name="keep-together" type="xs:string" />
     <xs:attribute name="bookmark" type="xs:string" />
     <xs:attribute name="bookmark-level" type="xs:string" />
+    <xs:attribute name="radius" type="xs:string" />
+    <xs:attribute name="radius-top-left" type="xs:string" />
+    <xs:attribute name="radius-top-right" type="xs:string" />
+    <xs:attribute name="radius-bottom-right" type="xs:string" />
+    <xs:attribute name="radius-bottom-left" type="xs:string" />
+    <xs:attribute name="background-gradient" type="xs:string" />
+    <xs:attribute name="border-gradient" type="xs:string" />
+    <xs:attribute name="border-align" type="xs:string" />
+    <xs:attribute name="shadow" type="xs:string" />
+    <xs:attribute name="rotate" type="xs:string" />
+    <xs:attribute name="turn" type="xs:string" />
+    <xs:attribute name="offset" type="xs:string" />
+    <xs:attribute name="scale" type="xs:string" />
+    <xs:attribute name="scale-to-fit" type="xs:string" />
+    <xs:attribute name="flip" type="xs:string" />
+    <xs:attribute name="z-index" type="xs:string" />
+    <!-- ltr or rtl: order of row items and table columns, meaning of start/end -->
+    <xs:attribute name="content-direction" type="xs:string" />
+    <xs:attribute name="extend" type="xs:string" />
+    <xs:attribute name="shrink" type="xs:string" />
+    <xs:attribute name="unconstrained" type="xs:string" />
+    <xs:attribute name="show-entire" type="xs:string" />
+    <xs:attribute name="ensure-space" type="xs:string" />
+    <xs:attribute name="show-once" type="xs:string" />
+    <xs:attribute name="skip-once" type="xs:string" />
+    <xs:attribute name="repeat" type="xs:string" />
+    <xs:attribute name="stop-paging" type="xs:string" />
+    <xs:attribute name="show-on" type="xs:string" />
+    <xs:attribute name="section" type="xs:string" />
+    <xs:attribute name="section-link" type="xs:string" />
+    <xs:attribute name="capture" type="xs:string" />
+    <xs:attribute name="debug" type="xs:string" />
+    <xs:attribute name="debug-name" type="xs:string" />
+    <!-- tagged PDF: the semantic tag of the box (h1…h6, p, list, list-item, list-label, list-body, table, thead, tbody, tfoot,
+         tr, th, td, toc, toc-item, blockquote, quote, code, caption, link, figure, formula, section, article, part, div,
+         document, span, index, or a standard structure type such as Note) -->
+    <xs:attribute name="semantic" type="xs:string" />
+    <!-- alternative text of a figure, formula or link; alone it makes the box a figure -->
+    <xs:attribute name="alt" type="xs:string" />
+    <!-- language of the content (BCP 47), when it differs from the document's -->
+    <xs:attribute name="lang" type="xs:string" />
+    <!-- true: decoration that is not part of the logical structure -->
+    <xs:attribute name="artifact" type="xs:string" />
+    <!-- header cell of a table and what it is the header of: column, row or both -->
+    <xs:attribute name="header-scope" type="xs:string" />
   </xs:attributeGroup>
 
   <!-- box + text + fixed width (all content elements except <col>, where width is the column spec) -->
-  <xs:attributeGroup name="box">
+  <xs:attributeGroup name="boxWithoutAspect">
     <xs:attributeGroup ref="boxOnly" />
     <xs:attributeGroup ref="text" />
     <xs:attribute name="width" type="xs:string" />
+  </xs:attributeGroup>
+
+  <!-- on <chart>, 'aspect-ratio' is the chart's own -->
+  <xs:attributeGroup name="box">
+    <xs:attributeGroup ref="boxWithoutAspect" />
+    <xs:attribute name="aspect-ratio" type="xs:string" />
   </xs:attributeGroup>
 
   <xs:attributeGroup name="slot">
@@ -100,6 +179,8 @@
       <xs:enumeration value="center" />
       <xs:enumeration value="right" />
       <xs:enumeration value="justify" />
+      <xs:enumeration value="start" />
+      <xs:enumeration value="end" />
     </xs:restriction>
   </xs:simpleType>
 
@@ -187,7 +268,15 @@
       <xs:element name="page-break"><xs:complexType /></xs:element>
       <xs:element name="empty"><xs:complexType><xs:attributeGroup ref="box" /></xs:complexType></xs:element>
       <xs:element name="use" type="use" />
+      <xs:element name="layers" type="layers" />
+      <xs:element name="decoration" type="decoration" />
+      <xs:element name="multi-column" type="multiColumn" />
+      <xs:element name="inlined" type="inlined" />
+      <xs:element name="placeholder" type="placeholder" />
       <xs:element name="span" type="span" />
+      <xs:element name="a" type="anchor" />
+      <xs:element name="section-page" type="sectionPage" />
+      <xs:element name="inline" type="inlineElement" />
       <xs:element name="br"><xs:complexType /></xs:element>
       <xs:element name="page-number" type="counter" />
       <xs:element name="total-pages" type="counter" />
@@ -216,6 +305,132 @@
 
   <xs:complexType name="counter">
     <xs:attributeGroup ref="text" />
+    <!-- decimal, roman, ROMAN, letters, LETTERS or zeros for padding ("000") -->
+    <xs:attribute name="format" type="xs:string" />
+  </xs:complexType>
+
+  <!-- <a href="https://…">text</a> or <a section="name">text</a> -->
+  <xs:complexType name="anchor" mixed="true">
+    <xs:attributeGroup ref="text" />
+    <xs:attribute name="href" type="xs:string" />
+    <xs:attribute name="section" type="xs:string" />
+  </xs:complexType>
+
+  <!-- a page number of a named section (section="…" on any element) -->
+  <xs:complexType name="sectionPage">
+    <xs:attributeGroup ref="text" />
+    <xs:attribute name="section" type="xs:string" use="required" />
+    <xs:attribute name="show">
+      <xs:simpleType>
+        <xs:restriction base="xs:string">
+          <xs:enumeration value="begin" />
+          <xs:enumeration value="end" />
+          <xs:enumeration value="number" />
+          <xs:enumeration value="total" />
+        </xs:restriction>
+      </xs:simpleType>
+    </xs:attribute>
+    <xs:attribute name="format" type="xs:string" />
+  </xs:complexType>
+
+  <!-- an element placed in a line of text -->
+  <xs:complexType name="inlineElement" mixed="true">
+    <xs:group ref="flow" minOccurs="0" maxOccurs="unbounded" />
+    <xs:attributeGroup ref="slot" />
+    <xs:attribute name="inline-align">
+      <xs:simpleType>
+        <xs:restriction base="xs:string">
+          <xs:enumeration value="baseline" />
+          <xs:enumeration value="bottom" />
+          <xs:enumeration value="middle" />
+          <xs:enumeration value="top" />
+        </xs:restriction>
+      </xs:simpleType>
+    </xs:attribute>
+  </xs:complexType>
+
+  <xs:group name="layerItems">
+    <xs:choice>
+      <xs:element name="layer">
+        <xs:complexType mixed="true">
+          <xs:group ref="flow" minOccurs="0" maxOccurs="unbounded" />
+          <xs:attributeGroup ref="slot" />
+          <xs:attribute name="primary" type="xs:boolean" />
+        </xs:complexType>
+      </xs:element>
+      <xs:element name="foreach" type="layersForeach" />
+      <xs:element name="if" type="layersIf" />
+      <xs:element name="else" type="layersElse" />
+      <xs:element name="let" type="let" />
+      <xs:element name="set" type="let" />
+    </xs:choice>
+  </xs:group>
+
+  <!-- layers drawn over each other; exactly one has primary="true" and decides the size -->
+  <xs:complexType name="layers">
+    <xs:group ref="layerItems" minOccurs="0" maxOccurs="unbounded" />
+    <xs:attributeGroup ref="box" />
+  </xs:complexType>
+  <xs:complexType name="layersForeach">
+    <xs:group ref="layerItems" minOccurs="0" maxOccurs="unbounded" />
+    <xs:attributeGroup ref="foreach" />
+  </xs:complexType>
+  <xs:complexType name="layersIf">
+    <xs:group ref="layerItems" minOccurs="0" maxOccurs="unbounded" />
+    <xs:attribute name="test" type="xs:string" use="required" />
+  </xs:complexType>
+  <xs:complexType name="layersElse">
+    <xs:group ref="layerItems" minOccurs="0" maxOccurs="unbounded" />
+  </xs:complexType>
+
+  <xs:complexType name="decoration">
+    <xs:all>
+      <xs:element name="before" type="slot" minOccurs="0" />
+      <xs:element name="content" type="slot" minOccurs="0" />
+      <xs:element name="after" type="slot" minOccurs="0" />
+    </xs:all>
+    <xs:attributeGroup ref="box" />
+  </xs:complexType>
+
+  <xs:complexType name="multiColumn" mixed="true">
+    <xs:group ref="flow" minOccurs="0" maxOccurs="unbounded" />
+    <xs:attributeGroup ref="slot" />
+    <xs:attribute name="columns" type="xs:positiveInteger" />
+    <xs:attribute name="column-spacing" type="xs:string" />
+    <xs:attribute name="balance" type="xs:boolean" />
+  </xs:complexType>
+
+  <xs:complexType name="inlined">
+    <xs:group ref="flow" minOccurs="0" maxOccurs="unbounded" />
+    <xs:attributeGroup ref="box" />
+    <xs:attribute name="spacing" type="xs:string" />
+    <xs:attribute name="horizontal-spacing" type="xs:string" />
+    <xs:attribute name="vertical-spacing" type="xs:string" />
+    <xs:attribute name="distribute">
+      <xs:simpleType>
+        <xs:restriction base="xs:string">
+          <xs:enumeration value="left" />
+          <xs:enumeration value="center" />
+          <xs:enumeration value="right" />
+          <xs:enumeration value="justify" />
+          <xs:enumeration value="space-around" />
+        </xs:restriction>
+      </xs:simpleType>
+    </xs:attribute>
+    <xs:attribute name="line-align">
+      <xs:simpleType>
+        <xs:restriction base="xs:string">
+          <xs:enumeration value="top" />
+          <xs:enumeration value="middle" />
+          <xs:enumeration value="bottom" />
+        </xs:restriction>
+      </xs:simpleType>
+    </xs:attribute>
+  </xs:complexType>
+
+  <xs:complexType name="placeholder">
+    <xs:attributeGroup ref="box" />
+    <xs:attribute name="label" type="xs:string" />
   </xs:complexType>
 
   <xs:complexType name="image">
@@ -228,6 +443,7 @@
           <xs:enumeration value="height" />
           <xs:enumeration value="area" />
           <xs:enumeration value="stretch" />
+          <xs:enumeration value="cover" />
         </xs:restriction>
       </xs:simpleType>
     </xs:attribute>
@@ -293,7 +509,7 @@
     <xs:sequence>
       <xs:element name="series" type="chartSeries" minOccurs="0" maxOccurs="unbounded" />
     </xs:sequence>
-    <xs:attributeGroup ref="box" />
+    <xs:attributeGroup ref="boxWithoutAspect" />
     <xs:attribute name="title" type="xs:string" />
     <xs:attribute name="legend">
       <xs:simpleType>
@@ -410,6 +626,7 @@
   <xs:group name="tableItems">
     <xs:choice>
       <xs:element name="thead" type="cellGroup" />
+      <xs:element name="tfoot" type="cellGroup" />
       <xs:element name="tr" type="cellGroup" />
       <xs:element name="td" type="cell" />
       <xs:element name="foreach" type="tableForeach" />
@@ -424,6 +641,7 @@
     <xs:group ref="tableItems" minOccurs="0" maxOccurs="unbounded" />
     <xs:attributeGroup ref="box" />
     <xs:attribute name="columns" type="xs:string" use="required" />
+    <xs:attribute name="extend-last-cells" type="xs:boolean" />
   </xs:complexType>
 
   <!-- <tr>/<thead>: attributes are defaults for their cells -->
@@ -436,6 +654,10 @@
     <xs:group ref="flow" minOccurs="0" maxOccurs="unbounded" />
     <xs:attributeGroup ref="slot" />
     <xs:attribute name="colspan" type="xs:positiveInteger" />
+    <xs:attribute name="rowspan" type="xs:positiveInteger" />
+    <!-- exact place (1-based), both together; such cells may overlap others -->
+    <xs:attribute name="row" type="xs:positiveInteger" />
+    <xs:attribute name="column" type="xs:positiveInteger" />
   </xs:complexType>
 
   <xs:complexType name="grid">
@@ -449,6 +671,10 @@
     <xs:attribute name="width" type="xs:string" />
     <xs:attribute name="thickness" type="xs:string" />
     <xs:attribute name="color" type="xs:string" />
+    <!-- lengths of dashes and gaps, e.g. "4 2" -->
+    <xs:attribute name="dash" type="xs:string" />
+    <!-- two or more colors along the line -->
+    <xs:attribute name="gradient" type="xs:string" />
     <xs:attribute name="direction">
       <xs:simpleType>
         <xs:restriction base="xs:string">
@@ -473,6 +699,7 @@
       <xs:element name="styles" type="styles" />
       <xs:element name="component" type="component" />
       <xs:element name="page" type="page" />
+      <xs:element name="attachment" type="attachment" />
       <xs:element name="foreach" type="documentForeach" />
       <xs:element name="if" type="documentIf" />
       <xs:element name="else" type="documentElse" />
@@ -494,8 +721,61 @@
       <xs:attribute name="creation-date" type="xs:string" />
       <xs:attribute name="modified-date" type="xs:string" />
       <xs:attribute name="culture" type="xs:string" />
+      <xs:attribute name="language" type="xs:string" />
+      <xs:attribute name="image-dpi" type="xs:positiveInteger" />
+      <!-- one PDF/A level and/or PDF/UA: pdfa-2b, pdfa-2u, pdfa-2a, pdfa-3b, pdfa-3u, pdfa-3a, pdfua-1 (e.g. "pdfa-3b pdfua-1") -->
+      <xs:attribute name="conformance" type="xs:string" />
+      <!-- tagged PDF (always on with pdfua-1, pdfa-2a and pdfa-3a) -->
+      <xs:attribute name="tagged" type="xs:boolean" />
+      <!-- semantic headings become bookmarks (default true) -->
+      <xs:attribute name="outline-from-headings" type="xs:boolean" />
+      <xs:attribute name="image-quality">
+        <xs:simpleType>
+          <xs:restriction base="xs:string">
+            <xs:enumeration value="best" />
+            <xs:enumeration value="very-high" />
+            <xs:enumeration value="high" />
+            <xs:enumeration value="medium" />
+            <xs:enumeration value="low" />
+            <xs:enumeration value="very-low" />
+          </xs:restriction>
+        </xs:simpleType>
+      </xs:attribute>
     </xs:complexType>
   </xs:element>
+
+  <!-- a file embedded in the PDF; with factur-x the XML of a Factur-X / ZUGFeRD invoice (sets PDF/A-3b and the XMP metadata) -->
+  <xs:complexType name="attachment">
+    <!-- a path relative to the template, or an expression that gives bytes -->
+    <xs:attribute name="src" type="xs:string" use="required" />
+    <xs:attribute name="name" type="xs:string" />
+    <xs:attribute name="mime" type="xs:string" />
+    <xs:attribute name="description" type="xs:string" />
+    <xs:attribute name="relationship">
+      <xs:simpleType>
+        <xs:restriction base="xs:string">
+          <xs:enumeration value="unspecified" />
+          <xs:enumeration value="data" />
+          <xs:enumeration value="source" />
+          <xs:enumeration value="alternative" />
+          <xs:enumeration value="supplement" />
+        </xs:restriction>
+      </xs:simpleType>
+    </xs:attribute>
+    <xs:attribute name="factur-x">
+      <xs:simpleType>
+        <xs:restriction base="xs:string">
+          <xs:enumeration value="minimum" />
+          <xs:enumeration value="basic-wl" />
+          <xs:enumeration value="basic" />
+          <xs:enumeration value="en16931" />
+          <xs:enumeration value="extended" />
+          <xs:enumeration value="xrechnung" />
+        </xs:restriction>
+      </xs:simpleType>
+    </xs:attribute>
+    <xs:attribute name="factur-x-version" type="xs:string" />
+  </xs:complexType>
 
   <xs:complexType name="styles">
     <xs:choice minOccurs="0" maxOccurs="unbounded">
@@ -534,10 +814,16 @@
       <xs:element name="header" type="slot" minOccurs="0" />
       <xs:element name="content" type="slot" minOccurs="0" />
       <xs:element name="footer" type="slot" minOccurs="0" />
+      <xs:element name="backdrop" type="slot" minOccurs="0" />
+      <xs:element name="foreground" type="slot" minOccurs="0" />
     </xs:all>
     <xs:attributeGroup ref="textWithoutSize" />
     <xs:attributeGroup ref="margin" />
     <xs:attribute name="size" type="xs:string" />
+    <xs:attribute name="min-size" type="xs:string" />
+    <xs:attribute name="max-size" type="xs:string" />
+    <xs:attribute name="continuous-width" type="xs:string" />
+    <xs:attribute name="restart-page-numbers" type="xs:boolean" />
     <xs:attribute name="orientation">
       <xs:simpleType>
         <xs:restriction base="xs:string">

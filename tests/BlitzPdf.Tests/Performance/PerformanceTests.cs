@@ -121,6 +121,7 @@ public sealed class PerformanceTests
             _ when type == typeof(string) => "x",
             _ when type == typeof(Color) => Color.FromHex("#123456"),
             _ when type.IsEnum => Enum.GetValues(type).GetValue(1)!,
+            _ when type == typeof(PatchExtras) => new PatchExtras { Rotate = 12, Section = "s", MaxLines = 2 },
             _ => throw new InvalidOperationException($"Add a sample value for {type}."),
         };
     }

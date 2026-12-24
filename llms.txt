@@ -1,6 +1,6 @@
 # BlitzPdf
 
-> BlitzPdf is a fully managed PDF generation library for .NET 10 and later. Documents are described with a fluent C# API or with XML templates. It has no native or NuGet dependencies and is compatible with Native AOT.
+> BlitzPdf is a fully managed PDF generation library for .NET 8, 9, 10 and 11. Documents are described with a fluent C# API or with XML templates. It has no native or NuGet dependencies and is compatible with Native AOT.
 
 To write code with BlitzPdf, read docs/ai-reference.md first. It is self-contained: rules, API, tested examples, errors and limits. Key facts: sizes are in points; a box holds exactly one content; use Column and Row to combine; styling methods can be called in any order; define table columns before cells.
 
@@ -14,13 +14,18 @@ To write code with BlitzPdf, read docs/ai-reference.md first. It is self-contain
 
 - [Getting started](docs/getting-started.md): from an empty project to a complete invoice
 - [Layout](docs/layout.md): boxes, columns, rows, sizes, alignment and page flow
-- [Pages and documents](docs/pages.md): page sizes, headers, footers, page numbers, watermarks, metadata, saving
-- [Text and fonts](docs/text-and-fonts.md): styles, rich text, alignment, own fonts, fallback fonts
-- [Tables](docs/tables.md): columns, cells, spans, stripes, groups, long tables
-- [Images and graphics](docs/images-and-graphics.md): JPEG, PNG, SVG, lines, QR codes, barcodes
+- [Advanced layout](docs/advanced-layout.md): order of the box layers, transformations, layers, decoration, multi-column text, inlined elements, sections, dynamic and lazy content, debugging tools
+- [Pages and documents](docs/pages.md): page sizes, units, headers, footers, page numbers, watermarks, metadata, merging documents, saving
+- [Text and fonts](docs/text-and-fonts.md): styles, rich text, links, paragraphs, own fonts, fallback fonts, right-to-left and complex scripts, OpenType features
+- [Tables](docs/tables.md): columns, cells, column and row spans, header and footer, stripes, groups, long tables
+- [Images and graphics](docs/images-and-graphics.md): JPEG, PNG, WebP, BMP, SVG, lines, QR codes, barcodes
 - [Charts](docs/charts.md): column, bar, line, area, pie, scatter charts and sparklines
 - [Templates](docs/templates.md): the XML template language
 - [Data sources](docs/data.md): objects, JSON, Excel, CSV, databases, AOT models
+- [Export to images and SVG](docs/export.md): pages as PNG, JPEG, WebP or SVG
+- [Existing PDF files](docs/operations.md): merge, select pages, overlay, encrypt, decrypt, attachments, linearization
+- [Standards and accessibility](docs/standards.md): tagged PDF, PDF/UA-1, PDF/A-2 and PDF/A-3, attachments, Factur-X / ZUGFeRD
+- [Live preview](docs/preview.md): the document in the browser while it is written
 - [Recipes](docs/recipes.md): short solutions for common tasks
 - [Integration](docs/integration.md): ASP.NET Core, threads, containers, Native AOT, tests
 

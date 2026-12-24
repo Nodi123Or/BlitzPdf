@@ -11,6 +11,7 @@ public sealed class TabularData : IReadOnlyList<TabularRow>
 {
     private readonly Dictionary<string, int> _index;
 
+    /// <summary>Creates a table from column names and rows. The names are copied, the rows are used as given (not copied). When a name repeats (ignoring case), lookups by name find the first column.</summary>
     public TabularData(IReadOnlyList<string> columns, IReadOnlyList<object?[]> rows)
     {
         ArgumentNullException.ThrowIfNull(columns);
@@ -28,9 +29,13 @@ public sealed class TabularData : IReadOnlyList<TabularRow>
     /// <summary>Values per row (null for empty cells).</summary>
     public IReadOnlyList<object?[]> Rows { get; }
 
+    /// <summary>Number of rows.</summary>
     public int Count => Rows.Count;
 
-    public TabularRow this[int index] => new(this, index);
+    /// <summary>The row at the given zero-based index.</summary>
+    public TabularRow this[int index] => (uint)index < (uint)Rows.Count
+        ? new(this, index)
+        : throw new ArgumentOutOfRangeException(nameof(index), index, $"The table has {Rows.Count} rows.");
 
     /// <summary>Column index by name (case-insensitive), -1 if it does not exist.</summary>
     public int IndexOf(string column) => _index.TryGetValue(column, out var i) ? i : -1;
@@ -80,6 +85,7 @@ public sealed class TabularData : IReadOnlyList<TabularRow>
         return new TabularData(columns, rows);
     }
 
+    /// <summary>Reads all rows of a <see cref="DataTable"/>; <see cref="DBNull"/> becomes null.</summary>
     public static TabularData FromDataTable(DataTable table)
     {
         ArgumentNullException.ThrowIfNull(table);
@@ -87,6 +93,7 @@ public sealed class TabularData : IReadOnlyList<TabularRow>
         return FromDataReader(reader);
     }
 
+    /// <summary>Enumerates the rows in order.</summary>
     public IEnumerator<TabularRow> GetEnumerator()
     {
         for (var i = 0; i < Rows.Count; i++)
@@ -148,5 +155,6 @@ public readonly record struct TabularRow(TabularData Table, int Index)
     /// <summary>Column value by name (null if the cell is empty or the column does not exist).</summary>
     public object? this[string column] => Table.IndexOf(column) is var i and >= 0 ? Table.Rows[Index][i] : null;
 
+    /// <summary>Column value by zero-based index (null if the cell is empty); throws if the index is out of range.</summary>
     public object? this[int column] => Table.Rows[Index][column];
 }

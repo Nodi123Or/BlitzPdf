@@ -10,3 +10,5 @@ BenchmarkDotNet.Artifacts/
 *.snupkg
 # Files that an editor extension writes into every open folder.
 .github/modernize/
+# Working copies of coding assistants.
+.claude/

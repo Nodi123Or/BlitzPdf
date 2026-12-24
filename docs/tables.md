@@ -3,8 +3,10 @@
 - [Simple tables](#simple-tables)
 - [Columns](#columns)
 - [Cells with any content](#cells-with-any-content)
-- [Column spans](#column-spans)
+- [Column and row spans](#column-and-row-spans)
+- [Cells at a fixed place](#cells-at-a-fixed-place)
 - [Stripes, groups and totals](#stripes-groups-and-totals)
+- [Header and footer](#header-and-footer)
 - [Long tables](#long-tables)
 
 ## Simple tables
@@ -80,10 +82,60 @@ container.Table(table =>
 All cells of a row are as high as the highest one, so backgrounds and borders line up. An empty cell is
 `Cell().Empty()`; do not leave cells out, or the following ones move to the left.
 
-## Column spans
+## Column and row spans
 
 `Cell(3)` covers three columns, and `HeaderCell(3)` does the same in the header. A cell that does not fit into the rest
-of a row starts a new row. There are no row spans; put a column into the cell instead.
+of a row starts a new row. `Cell(rowSpan: 2)` covers two rows; the cells that follow skip the places that it takes:
+
+<!-- snippet kind=fragment image=table-spans.png -->
+```csharp
+container.Table(table =>
+{
+    table.Columns("90", "*", "70");
+
+    Cell(rowSpan: 3).Background("#EEF3F8").AlignMiddle().Text("North", s => s.Bold());
+    Cell().Text("Oslo");
+    Cell().AlignRight().Text("1,840.00");
+    Cell().Text("Tallinn");
+    Cell().AlignRight().Text("960.00");
+    Cell(columnSpan: 2).AlignRight().Text("2,800.00", s => s.Bold());
+
+    Box Cell(int columnSpan = 1, int rowSpan = 1) => table.Cell(columnSpan, rowSpan).Border(0.5, Color.FromHex("#D0D7DE")).Padding(5);
+});
+```
+
+![A cell over three rows and a cell over two columns](images/table-spans.png)
+
+A cell that spans rows is as high as its rows together. If its own content is higher, the last of its rows is
+stretched. When the rows are split over pages, the cell continues on the next page.
+
+## Cells at a fixed place
+
+`CellAt(row, column)` puts a cell at an exact place, whatever the order of the calls. Rows and columns count from 1,
+and the optional arguments are the spans: `CellAt(row, column, columnSpan, rowSpan)`.
+
+<!-- snippet kind=fragment image=table-cell-at.png -->
+```csharp
+string[] days = ["Mon", "Tue", "Wed", "Thu", "Fri"];
+var bookings = new[] { (Day: 2, Hour: 1, Text: "Review"), (Day: 4, Hour: 3, Text: "Demo"), (Day: 5, Hour: 2, Text: "Planning") };
+
+container.Table(table =>
+{
+    table.Columns("40", "*", "*", "*", "*", "*");
+
+    for (var day = 0; day < days.Length; day++)
+        table.CellAt(1, day + 2).Padding(4).Text(days[day], s => s.Bold());
+    for (var hour = 1; hour <= 3; hour++)
+        table.CellAt(hour + 1, 1).BorderTop(0.5).Padding(4).Text($"{hour + 8}:00");
+    foreach (var booking in bookings)
+        table.CellAt(booking.Hour + 1, booking.Day + 1).Background("#DCEAF7").Padding(4).Text(booking.Text);
+});
+```
+
+![A timetable with three bookings](images/table-cell-at.png)
+
+Places without a cell stay empty. Cells that are placed this way may overlap; the one that was added later is drawn
+over the earlier one.
 
 ## Stripes, groups and totals
 
@@ -116,9 +168,40 @@ container.Table(table =>
 
 ![Groups, stripes and a total](images/table-groups.png)
 
+## Header and footer
+
+`HeaderCell` and `Header` make the header, which is drawn at the top of the table on every page. `FooterCell` and
+`Footer` make a footer, which is drawn at the bottom of the table on every page. `FooterCellStyle` styles the cells of
+`Footer(...)`, like `HeaderCellStyle` those of `Header(...)`. Both can have several rows and spans.
+
+<!-- snippet kind=fragment image=table-footer.png -->
+```csharp
+container.Table(table =>
+{
+    table.Columns("*", "80");
+    table.HeaderCellStyle = cell => cell.BorderBottom(1).Padding(4).TextStyle(s => s.Bold());
+    table.FooterCellStyle = cell => cell.BorderTop(1).Padding(4).TextStyle(s => s.WithSize(9).Italicized());
+    table.CellStyle = cell => cell.Padding(4);
+
+    table.Header("Product", "Price");
+    table.Footer("Prices in euros, VAT included", "");
+    table.Row("Notebook A5", "4.90");
+    table.Row("Fountain pen", "24.00");
+});
+```
+
+![A table with a header and a footer](images/table-footer.png)
+
+The footer is the same on every page. For a subtotal of each page, see
+[Dynamic components](advanced-layout.md#dynamic-components).
+
+A table is as high as its rows. When it gets more height than that, for example in a box with a fixed
+`Height`, `table.ExtendLastCellsToBottom = true` makes the cells of the last row reach down to the bottom, with their
+backgrounds and borders.
+
 ## Long tables
 
-- The header is repeated on every page.
+- The header and the footer are repeated on every page.
 - A row that does not fit on the page is split: each cell continues on the next page. A row whose cells cannot be split
   moves to the next page as a whole.
 - Tables with thousands of rows need no special code. Rows are prepared on several threads while earlier pages are

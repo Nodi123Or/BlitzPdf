@@ -16,10 +16,15 @@ internal sealed class PdfMetadata
     public string Producer { get; set; } = BlitzPdfInfo.Producer;
     public DateTimeOffset? CreationDate { get; set; }
     public DateTimeOffset? ModifiedDate { get; set; }
+    public string? Language { get; set; }
 }
 
 /// <summary>A clickable page area that opens a URI. Coordinates are in the PDF system (bottom left).</summary>
-internal readonly record struct PdfLink(double X, double Y, double Width, double Height, string Uri);
+internal readonly record struct PdfLink(double X, double Y, double Width, double Height, string Uri)
+{
+    /// <summary><see cref="Uri"/> is the name of a destination in this document (see <see cref="PdfDocumentWriter.AddDestination"/>).</summary>
+    public bool IsInternal { get; init; }
+}
 
 /// <summary>Fonts built into every PDF viewer (they are not embedded in the file).</summary>
 internal enum StandardFont
@@ -42,6 +47,9 @@ internal sealed class PdfWriterOptions
 
     /// <summary>Object streams + xref stream (PDF 1.5): smaller file, especially with many links.</summary>
     public bool ObjectStreams { get; init; }
+
+    /// <summary>Records pages and resources for rendering to images or SVG; null (the default) records nothing.</summary>
+    public Rendering.PageCapture? Capture { get; init; }
 }
 
 /// <summary>
@@ -65,6 +73,7 @@ internal sealed class PdfDocumentWriter : IDisposable
     private readonly Dictionary<int, EmbeddedFont> _embeddedFonts = [];
     private readonly Dictionary<int, PdfImageResource> _images = [];
     private readonly List<PdfImageResource> _imageList = [];
+    private Dictionary<(int Id, long Variant), PdfImageResource>? _imageVariants;
     private readonly List<OutlineEntry> _outline = [];
     private readonly Dictionary<(double Fill, double Stroke), byte[]> _alphaStates = [];
     private readonly Dictionary<object, PdfImageResource> _forms = [];
@@ -87,9 +96,12 @@ internal sealed class PdfDocumentWriter : IDisposable
     private bool _closed;
     private int _openPages;
 
+    private readonly Rendering.PageCapture? _capture;
+
     public PdfDocumentWriter(Stream output, PdfWriterOptions? options = null)
     {
         options ??= new PdfWriterOptions();
+        _capture = options.Capture;
         _w = new PdfWriter(output, options.Compression, options.ObjectStreams);
         _w.WriteHeader(options.Version);
         _pagesRef = _w.Allocate();
@@ -97,6 +109,21 @@ internal sealed class PdfDocumentWriter : IDisposable
     }
 
     public PdfMetadata Metadata { get; } = new();
+
+    /// <summary>The logical structure of a tagged PDF; null (the default) = the document is not tagged.</summary>
+    public StructureBuilder? Tags { get; set; }
+
+    /// <summary>PDF/A, PDF/UA, attachments and XMP metadata; null (the default) = none of them.</summary>
+    public PdfStandards? Standards { get; set; }
+
+    /// <summary>Whether a bookmark already leads to this place (within a point) of the page.</summary>
+    public bool HasBookmarkAt(PendingPage page, double top)
+    {
+        for (var i = _outline.Count - 1; i >= 0 && i >= _outline.Count - 8; i--)
+            if (_outline[i].Page == page.Reference && Math.Abs(_outline[i].Top - top) < 1)
+                return true;
+        return false;
+    }
 
     public int PageCount => _pages.Count;
 
@@ -108,6 +135,8 @@ internal sealed class PdfDocumentWriter : IDisposable
     /// <summary>Registers a font in the document resources and returns its name (<c>/F1</c>, <c>/F2</c>…).</summary>
     public PdfFontResource GetStandardFont(StandardFont font)
     {
+        if (Standards is { IsStrict: true })
+            throw new InvalidOperationException($"PDF/A and PDF/UA require every font to be embedded: the standard font {font} cannot be used.");
         foreach (var (resource, f) in _standardFonts)
             if (f == font)
                 return resource;
@@ -130,6 +159,7 @@ internal sealed class PdfDocumentWriter : IDisposable
         var font = new EmbeddedFont(face, NextFontName(), _w.Allocate());
         _fonts.Add(font);
         _embeddedFonts.Add(face.Id, font);
+        _capture?.AddFont(font.ResourceName, face);
         return font;
     }
 
@@ -150,9 +180,50 @@ internal sealed class PdfDocumentWriter : IDisposable
         {
             name = System.Text.Encoding.ASCII.GetBytes("GS" + (_alphaStates.Count + 1).ToString(System.Globalization.CultureInfo.InvariantCulture));
             _alphaStates.Add((fillAlpha, strokeAlpha), name);
+            _capture?.AddAlphaState(name, fillAlpha, strokeAlpha);
         }
         return name;
     }
+
+    private readonly byte[]?[] _fillAlphaNames = new byte[256][];
+    private readonly byte[]?[] _strokeAlphaNames = new byte[256][];
+
+    /// <summary>Graphics state that sets only the fill opacity (0–255).</summary>
+    public byte[] GetFillAlphaState(byte alpha) => _fillAlphaNames[alpha] ??= AlphaState(alpha / 255.0, -1);
+
+    /// <summary>Graphics state that sets only the stroke opacity (0–255).</summary>
+    public byte[] GetStrokeAlphaState(byte alpha) => _strokeAlphaNames[alpha] ??= AlphaState(-1, alpha / 255.0);
+
+    private byte[] AlphaState(double fill, double stroke)
+    {
+        ThrowIfClosed();
+        fill = Math.Round(fill, 3);
+        stroke = Math.Round(stroke, 3);
+        if (!_alphaStates.TryGetValue((fill, stroke), out var name))
+        {
+            name = System.Text.Encoding.ASCII.GetBytes("GS" + (_alphaStates.Count + 1).ToString(System.Globalization.CultureInfo.InvariantCulture));
+            _alphaStates.Add((fill, stroke), name);
+            _capture?.AddAlphaState(name, fill, stroke);
+        }
+        return name;
+    }
+
+    private readonly Dictionary<string, (PdfRef Page, double Top)> _destinations = new(StringComparer.Ordinal);
+
+    /// <summary>A named place in the document that internal links lead to; the first definition of a name wins.</summary>
+    public void AddDestination(string name, PendingPage page, double top) => _destinations.TryAdd(name, (page.Reference, top));
+
+    /// <summary>
+    /// Document default for <see cref="Images.Image.WithRasterDpi"/>: images drawn smaller than their pixels allow are
+    /// embedded downscaled to this resolution (pixels per inch). 0 = off. An option set on the image wins.
+    /// </summary>
+    public int ImageRasterDpi { get; set; }
+
+    /// <summary>
+    /// Document default for <see cref="Images.Image.WithCompressionQuality(int)"/>: 0 = lossless, 1–100 = images that
+    /// are not JPEG files already are embedded as JPEG of this quality. An option set on the image wins.
+    /// </summary>
+    public int ImageCompressionQuality { get; set; }
 
     public PdfImageResource GetImage(Images.Image image)
     {
@@ -161,7 +232,39 @@ internal sealed class PdfDocumentWriter : IDisposable
         if (_images.TryGetValue(image.Id, out var existing))
             return existing;
 
-        var data = image.Prepare();
+        var resource = WriteImage(image.Prepare());
+        _images.Add(image.Id, resource);
+        _capture?.AddImage(resource.Name, image);
+        return resource;
+    }
+
+    /// <summary>
+    /// Image as an XObject for a use at the given size in points. Without a resolution limit or a lossy quality (on
+    /// the image or as document default) this is <see cref="GetImage(Images.Image)"/>. Otherwise the image may be
+    /// embedded downscaled or recompressed: one XObject per distinct pixel size and quality, because pages are
+    /// written as they are drawn and a later, larger use cannot replace what is already in the file.
+    /// </summary>
+    public PdfImageResource GetImage(Images.Image image, double drawWidthPt, double drawHeightPt)
+    {
+        ArgumentNullException.ThrowIfNull(image);
+        if (!image.HasEmbeddingOptions && ImageRasterDpi <= 0 && ImageCompressionQuality <= 0)
+            return GetImage(image);
+
+        ThrowIfClosed();
+        var data = image.Prepare(Math.Abs(drawWidthPt), Math.Abs(drawHeightPt), ImageRasterDpi, ImageCompressionQuality, out var variant);
+        if (variant == 0)
+            return GetImage(image);
+        _imageVariants ??= [];
+        if (_imageVariants.TryGetValue((image.Id, variant), out var existing))
+            return existing;
+        var resource = WriteImage(data);
+        _imageVariants.Add((image.Id, variant), resource);
+        _capture?.AddImage(resource.Name, image);
+        return resource;
+    }
+
+    private PdfImageResource WriteImage(Images.PdfImageData data)
+    {
         PdfRef? maskRef = null;
         if (data.Alpha is { } alpha)
         {
@@ -183,8 +286,27 @@ internal sealed class PdfDocumentWriter : IDisposable
         data.Entries.CopyTo(all, head.Length);
         _w.WriteEncodedStream(reference, data.Data, all);
 
+        if (data.Orientation is >= 2 and <= 8)
+        {
+            // EXIF orientation of an unchanged JPEG: a form XObject over the unit square that draws the image turned.
+            ReadOnlySpan<byte> matrix = data.Orientation switch
+            {
+                2 => "-1 0 0 1 1 0"u8,
+                3 => "-1 0 0 -1 1 1"u8,
+                4 => "1 0 0 -1 0 1"u8,
+                5 => "0 -1 -1 0 1 1"u8,
+                6 => "0 -1 1 0 0 1"u8,
+                7 => "0 1 1 0 0 0"u8,
+                _ => "0 1 -1 0 1 0"u8,
+            };
+            var formEntries = new Images.PdfDictionaryBuilder()
+                .Raw("/Type/XObject/Subtype/Form/BBox[0 0 1 1]/Resources<</XObject<</I ").Int(reference.Number).Raw(" 0 R>>>>").ToArray();
+            var form = _w.Allocate();
+            _w.WriteEncodedStream(form, [.. matrix, .. " cm /I Do"u8], formEntries);
+            reference = form;
+        }
+
         var resource = new PdfImageResource(Encoding.ASCII.GetBytes($"Im{_imageList.Count + 1}"), reference, data.Width, data.Height);
-        _images.Add(image.Id, resource);
         _imageList.Add(resource);
         return resource;
     }
@@ -201,7 +323,7 @@ internal sealed class PdfDocumentWriter : IDisposable
         if (_forms.TryGetValue(key, out var existing))
             return existing;
 
-        using var content = new ContentStream();
+        using var content = new ContentStream { Resources = this };
         draw(content);
         var reference = _w.Allocate();
         var entries = new ByteBuffer(96);
@@ -222,6 +344,7 @@ internal sealed class PdfDocumentWriter : IDisposable
         var resource = new PdfImageResource(Encoding.ASCII.GetBytes($"Fm{_formList.Count + 1}"), reference, 0, 0);
         _forms.Add(key, resource);
         _formList.Add(resource);
+        _capture?.AddForm(resource.Name, content.Bytes, width, height);
         return resource;
     }
 
@@ -241,6 +364,7 @@ internal sealed class PdfDocumentWriter : IDisposable
         _w.EndObject();
         var name = Encoding.ASCII.GetBytes($"Sh{_shadings.Count + 1}");
         _shadings.Add(dictionary, (name, reference));
+        _capture?.AddShading(name, dictionary);
         return name;
     }
 
@@ -277,6 +401,7 @@ internal sealed class PdfDocumentWriter : IDisposable
         var page = new PendingPage(width, height, _w.Allocate());
         _pages.Add(page.Reference.Number);
         _openPages++;
+        _capture?.BeginPage(page);
         return page;
     }
 
@@ -291,6 +416,23 @@ internal sealed class PdfDocumentWriter : IDisposable
         var contentRef = _w.Allocate();
         _w.WriteStream(contentRef, content.Bytes);
         page.Contents.Insert(first ? 0 : page.Contents.Count, contentRef);
+        if (first)
+            page.UnderCount++;
+        _capture?.AddContent(page, contentRef.Number, content.Bytes);
+    }
+
+    /// <summary>
+    /// Writes a content stream that is painted under (<paramref name="z"/> &lt; 0) or over (&gt; 0) all streams added with
+    /// <see cref="AddContent"/>, whenever those are added; equal z = in the order of the calls.
+    /// </summary>
+    public void AddLayerContent(PendingPage page, ContentStream content, int z)
+    {
+        if (page.Completed)
+            throw new InvalidOperationException("The page is already completed.");
+        var contentRef = _w.Allocate();
+        _w.WriteStream(contentRef, content.Bytes);
+        (page.LayerContents ??= []).Add((z, contentRef));
+        _capture?.AddContent(page, contentRef.Number, content.Bytes);
     }
 
     /// <summary>Writes the page dictionary (with all content streams and links).</summary>
@@ -298,6 +440,17 @@ internal sealed class PdfDocumentWriter : IDisposable
     {
         if (page.Completed)
             throw new InvalidOperationException("The page is already completed.");
+        if (page.LayerContents is { } layers)
+        {
+            // Stable by z: under the page content (but over the page background) in ascending order, then over it.
+            var under = page.UnderCount;
+            foreach (var (z, reference) in layers.Where(l => l.Z < 0).OrderBy(l => l.Z))
+                page.Contents.Insert(under++, reference);
+            foreach (var (z, reference) in layers.Where(l => l.Z >= 0).OrderBy(l => l.Z))
+                page.Contents.Add(reference);
+            page.LayerContents = null;
+        }
+        _capture?.CompletePage(page);
 
         _annotationRefs.Clear();
         foreach (var _ in page.Links)
@@ -340,22 +493,50 @@ internal sealed class PdfDocumentWriter : IDisposable
                 b.WriteRef(_annotationRefs[i]);
             }
             b.Write((byte)']');
+            if (Tags is not null || Standards is { PdfUA: true })
+                b.Write("/Tabs/S"u8);
+        }
+        if (page.Tags is { } pageTags)
+        {
+            b.Write("/StructParents "u8);
+            b.WriteInt(pageTags.Key);
         }
         b.Write(">>"u8);
         _w.EndObject();
 
+        var tagged = 0; // index in the tagged links of the page (they are in the order of the links)
         for (var i = 0; i < page.Links.Count; i++)
-            WriteLinkAnnotation(_annotationRefs[i], page.Links[i]);
+        {
+            if (page.Tags?.Links is { } links && tagged < links.Count && links[tagged].Link == i)
+            {
+                var (_, node, contents) = links[tagged++];
+                WriteLinkAnnotation(_annotationRefs[i], page.Links[i], Tags!.RegisterAnnotation(page, node, _annotationRefs[i]), contents);
+            }
+            else
+                WriteLinkAnnotation(_annotationRefs[i], page.Links[i]);
+        }
 
         page.Completed = true;
         _openPages--;
     }
 
-    private void WriteLinkAnnotation(PdfRef reference, in PdfLink link)
+    private void WriteLinkAnnotation(PdfRef reference, in PdfLink link, int structParent = -1, string? contents = null)
     {
         var b = _w.Out;
         _w.BeginObject(reference);
-        b.Write("<</Type/Annot/Subtype/Link/Rect["u8);
+        b.Write("<</Type/Annot/Subtype/Link"u8);
+        if (Tags is not null || Standards is { IsStrict: true })
+        {
+            b.Write("/F 4"u8); // printed: required by PDF/A
+            if (structParent >= 0)
+            {
+                b.Write("/StructParent "u8);
+                b.WriteInt(structParent);
+                b.Write("/Contents"u8);
+                b.WriteTextString(contents ?? link.Uri);
+            }
+        }
+        b.Write("/Rect["u8);
         b.WriteReal(link.X);
         b.Write((byte)' ');
         b.WriteReal(link.Y);
@@ -363,9 +544,25 @@ internal sealed class PdfDocumentWriter : IDisposable
         b.WriteReal(link.X + link.Width);
         b.Write((byte)' ');
         b.WriteReal(link.Y + link.Height);
-        b.Write("]/Border[0 0 0]/A<</Type/Action/S/URI/URI"u8);
-        b.WriteUriString(link.Uri);
-        b.Write(">>>>"u8);
+        if (link.IsInternal)
+        {
+            b.Write("]/Border[0 0 0]"u8);
+            if (_destinations.TryGetValue(link.Uri, out var destination))
+            {
+                b.Write("/Dest["u8);
+                b.WriteRef(destination.Page);
+                b.Write("/XYZ null "u8);
+                b.WriteReal(destination.Top);
+                b.Write(" null]"u8);
+            }
+            b.Write(">>"u8);
+        }
+        else
+        {
+            b.Write("]/Border[0 0 0]/A<</Type/Action/S/URI/URI"u8);
+            b.WriteUriString(link.Uri);
+            b.Write(">>>>"u8);
+        }
         _w.EndObject();
     }
 
@@ -381,7 +578,13 @@ internal sealed class PdfDocumentWriter : IDisposable
         var b = _w.Out;
 
         foreach (var font in _embeddedFonts.Values)
+        {
+            if (Standards is { IsStrict: true } && font.UsesMissingGlyph)
+                throw new InvalidOperationException(
+                    $"PDF/A and PDF/UA do not allow text without a glyph: font '{font.Face.PostScriptName}' has no glyph for a character of the document " +
+                    "(register a font that has it, or a fallback family: FontLibrary.SetFallbackFamilies; FontLibrary.ThrowOnMissingGlyphs names the character).");
             font.Write(_w);
+        }
 
         foreach (var (resource, font) in _standardFonts)
         {
@@ -469,6 +672,8 @@ internal sealed class PdfDocumentWriter : IDisposable
         _w.EndObject();
 
         var outlinesRef = _outline.Count > 0 ? WriteOutline(b) : (PdfRef?)null;
+        var structureRef = Tags?.Write(_w);
+        Standards?.WriteObjects(_w, Metadata);
 
         var catalogRef = _w.Allocate();
         _w.BeginObject(catalogRef);
@@ -480,6 +685,18 @@ internal sealed class PdfDocumentWriter : IDisposable
             b.WriteRef(outlines);
             b.Write("/PageMode/UseOutlines"u8);
         }
+        if (Metadata.Language is { Length: > 0 } language)
+        {
+            b.Write("/Lang"u8);
+            b.WriteTextString(language);
+        }
+        if (structureRef is { } structure)
+        {
+            b.Write("/StructTreeRoot "u8);
+            b.WriteRef(structure);
+            b.Write("/MarkInfo<</Marked true>>"u8);
+        }
+        Standards?.WriteCatalogEntries(b);
         b.Write(">>"u8);
         _w.EndObject();
 
@@ -656,8 +873,17 @@ internal sealed class PendingPage(double width, double height, PdfRef reference)
     public PdfRef Reference { get; } = reference;
     public List<PdfRef> Contents { get; } = [];
 
+    /// <summary>Content streams with a z-index, placed around <see cref="Contents"/> when the page is completed.</summary>
+    public List<(int Z, PdfRef Reference)>? LayerContents { get; set; }
+
     /// <summary>Links in PDF coordinates (origin bottom left).</summary>
     public List<PdfLink> Links { get; } = [];
+
+    /// <summary>How many of <see cref="Contents"/> were added as the first one (page background, backdrop).</summary>
+    public int UnderCount { get; set; }
+
+    /// <summary>Marked content and tagged links of the page; null = the page has none (or the document is not tagged).</summary>
+    public PageTags? Tags { get; set; }
 
     public bool Completed { get; set; }
 }

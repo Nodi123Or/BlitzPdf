@@ -12,8 +12,13 @@ NuGet dependencies.
   and a photo on every page ([measurements](#performance)).
 - **Easy to reason about.** Everything is a box with padding, borders and one piece of content. Columns, rows and
   tables flow over pages on their own, and headers repeat.
-- **Complete.** Rich text, tables, charts, sparklines, JPEG, PNG and SVG images, QR codes, barcodes, links, bookmarks
-  and page numbers are part of the package.
+- **Complete.** Rich text, right-to-left and complex scripts, OpenType features, tables, multi-column text, charts,
+  sparklines, JPEG, PNG, WebP, BMP and SVG images, QR codes, barcodes, links, bookmarks, page numbers, gradients,
+  rounded corners, shadows and transformations are part of the package.
+- **More than new documents.** Export pages as PNG, JPEG, WebP or SVG. Merge, split, overlay, encrypt and decrypt
+  existing PDF files, and add attachments to them. Watch a document in the browser while you write it.
+- **Standards built in.** Tagged PDF, PDF/UA-1, PDF/A-2 and PDF/A-3, attachments and Factur-X / ZUGFeRD invoices
+  ([Standards and accessibility](docs/standards.md)).
 - **Deterministic.** The same input gives the same bytes on Windows, Linux and macOS, so you can test your PDFs.
 - **Runs anywhere .NET runs.** Containers without fonts, ARM, serverless, trimming and Native AOT.
 - **Two ways to write a document.** C# for developers, XML templates for layouts that change without a deployment.
@@ -28,7 +33,7 @@ NuGet dependencies.
 dotnet add package BlitzPdf --prerelease
 ```
 
-BlitzPdf needs .NET 10 or later.
+BlitzPdf needs .NET 8, 9, 10 or 11.
 
 ## Quick start
 
@@ -138,16 +143,21 @@ How it was measured, memory and file sizes: [Performance](docs/performance.md).
 | [Getting started](docs/getting-started.md) | From an empty project to a finished invoice. |
 | [Layout](docs/layout.md) | Boxes, columns, rows, sizes, alignment and how content flows over pages. |
 | [Recipes](docs/recipes.md) | Ready-to-copy answers to common tasks. |
+| [Live preview](docs/preview.md) | See the document in the browser while you write it. |
 
 | Topics | |
 |---|---|
-| [Pages and documents](docs/pages.md) | Page sizes, headers and footers, page numbers, backgrounds, metadata, output. |
-| [Text and fonts](docs/text-and-fonts.md) | Styles, rich text, justification, your own fonts, fallback fonts. |
-| [Tables](docs/tables.md) | Columns, headers, spans, cell styles, long tables. |
-| [Images and graphics](docs/images-and-graphics.md) | JPEG, PNG, SVG, lines, QR codes and barcodes. |
+| [Advanced layout](docs/advanced-layout.md) | Transformations, layers, repeated headings, multi-column text, sections, dynamic and lazy content. |
+| [Pages and documents](docs/pages.md) | Page sizes, units, headers and footers, page numbers, backgrounds, metadata, merging, output. |
+| [Text and fonts](docs/text-and-fonts.md) | Styles, rich text, links, paragraphs, your own fonts, right-to-left and complex scripts, OpenType features. |
+| [Tables](docs/tables.md) | Columns, headers and footers, column and row spans, cell styles, long tables. |
+| [Images and graphics](docs/images-and-graphics.md) | JPEG, PNG, WebP, BMP, SVG, lines, QR codes and barcodes. |
 | [Charts](docs/charts.md) | Column, bar, line, area, pie and scatter charts, and sparklines. |
 | [Templates](docs/templates.md) | The XML template language. |
 | [Data sources](docs/data.md) | Objects, JSON, Excel, CSV and databases. |
+| [Export to images and SVG](docs/export.md) | Pages as PNG, JPEG, WebP or SVG. |
+| [Existing PDF files](docs/operations.md) | Merge, select pages, overlay, encrypt, decrypt, attach files, linearize. |
+| [Standards and accessibility](docs/standards.md) | Tagged PDF, PDF/UA, PDF/A, attachments, Factur-X and ZUGFeRD. |
 | [Integration](docs/integration.md) | ASP.NET Core, background jobs, containers, Native AOT, tests. |
 | [Performance](docs/performance.md) | Benchmarks and advice for large documents. |
 | [Troubleshooting](docs/troubleshooting.md) | Exceptions, common mistakes and limits. |
@@ -165,8 +175,10 @@ ready-made text for your `AGENTS.md`, `CLAUDE.md` or Copilot instructions, and p
 
 ## What BlitzPdf does not do
 
-It creates new PDF files. It does not edit, merge, sign, encrypt or fill in existing ones, convert HTML, or produce
-PDF/A or tagged (accessible) PDF. Text is laid out from left to right; Arabic, Hebrew and Indic scripts are not shaped.
+It does not convert HTML, sign documents, create form fields, or change or extract the content of existing pages.
+[Existing files](docs/operations.md) can be merged, split, overlaid, encrypted and decrypted. Words are not hyphenated
+automatically. Arabic, Hebrew and the common Indic scripts are shaped;
+[the limits for other scripts](docs/text-and-fonts.md#right-to-left-and-complex-scripts) are listed in the text guide.
 
 ## Building the repository
 

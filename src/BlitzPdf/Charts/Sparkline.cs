@@ -25,6 +25,7 @@ public enum SparklineType
 [Flags]
 public enum SparklinePoints
 {
+    /// <summary>No points are marked (default).</summary>
     None = 0,
 
     /// <summary>The highest value.</summary>
@@ -77,18 +78,23 @@ public sealed class SparklineBuilder
     internal double? RangeMax { get; private set; }
     internal double? Reference { get; private set; }
 
+    /// <summary>How the values are drawn (default <see cref="SparklineType.Line"/>).</summary>
     public SparklineBuilder Type(SparklineType type)
     {
         Kind = Enum.IsDefined(type) ? type : throw new ArgumentOutOfRangeException(nameof(type));
         return this;
     }
 
+    /// <summary>Draws a line through the values (<see cref="SparklineType.Line"/>, the default).</summary>
     public SparklineBuilder Line() => Type(SparklineType.Line);
 
+    /// <summary>Draws a line with the area below it filled (<see cref="SparklineType.Area"/>).</summary>
     public SparklineBuilder Area() => Type(SparklineType.Area);
 
+    /// <summary>Draws one column per value (<see cref="SparklineType.Column"/>).</summary>
     public SparklineBuilder Column() => Type(SparklineType.Column);
 
+    /// <summary>Draws equal bars up for positive and down for negative values (<see cref="SparklineType.WinLoss"/>).</summary>
     public SparklineBuilder WinLoss() => Type(SparklineType.WinLoss);
 
     /// <summary>Color of the line, area or (positive) columns.</summary>
@@ -98,6 +104,7 @@ public sealed class SparklineBuilder
         return this;
     }
 
+    /// <summary>Color of the line, area or (positive) columns from hex notation (see <see cref="BlitzPdf.Color.FromHex"/>).</summary>
     public SparklineBuilder Color(string hex) => Color(BlitzPdf.Color.FromHex(hex));
 
     /// <summary>Color of negative columns and win/loss bars (and of <see cref="SparklinePoints.Negative"/> markers).</summary>
@@ -107,6 +114,7 @@ public sealed class SparklineBuilder
         return this;
     }
 
+    /// <summary>Color of negative columns and win/loss bars from hex notation (see <see cref="BlitzPdf.Color.FromHex"/>).</summary>
     public SparklineBuilder NegativeColor(string hex) => NegativeColor(BlitzPdf.Color.FromHex(hex));
 
     /// <summary>

@@ -33,12 +33,14 @@ public static class XlsxReader
     private const string RelNs = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
     private const string PackageRelNs = "http://schemas.openxmlformats.org/package/2006/relationships";
 
+    /// <summary>Reads one sheet of an .xlsx file (the first one unless <paramref name="options"/> say otherwise).</summary>
     public static TabularData Read(string path, XlsxOptions? options = null)
     {
         using var stream = File.OpenRead(path);
         return Read(stream, options);
     }
 
+    /// <summary>Reads one sheet of an .xlsx workbook from a stream, which is left open. Throws <see cref="FormatException"/> when the content is not a valid workbook.</summary>
     public static TabularData Read(Stream stream, XlsxOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(stream);
@@ -66,17 +68,33 @@ public static class XlsxReader
         }
     }
 
-    /// <summary>Sheet names in order.</summary>
     /// <summary>
     /// Corrupt deflate stream: the runtime throws an internal <c>ZLibException</c> (derived from IOException), which must not
     /// be confused with a real I/O error of the source stream (e.g. network), so it is recognized by type name.
     /// </summary>
     private static bool IsCorruptCompressedData(IOException e) => e.GetType().Name == "ZLibException";
 
+    /// <summary>Names of the sheets of an .xlsx file, in the order of the workbook.</summary>
     public static IReadOnlyList<string> SheetNames(string path)
     {
-        using var zip = ZipFile.OpenRead(path);
-        return [.. ReadWorkbook(zip).Sheets.Select(s => s.Name)];
+        ArgumentException.ThrowIfNullOrEmpty(path);
+        try
+        {
+            using var zip = ZipFile.OpenRead(path);
+            return [.. ReadWorkbook(zip).Sheets.Select(s => s.Name)];
+        }
+        catch (InvalidDataException e)
+        {
+            throw new FormatException("XLSX: the file is not a valid ZIP archive.", e);
+        }
+        catch (IOException e) when (IsCorruptCompressedData(e))
+        {
+            throw new FormatException("XLSX: corrupt compressed part of the archive.", e);
+        }
+        catch (XmlException e)
+        {
+            throw new FormatException($"XLSX: invalid XML ({e.Message}).", e);
+        }
     }
 
     private static (List<(string Name, string RelId)> Sheets, bool Date1904) ReadWorkbook(ZipArchive zip)
