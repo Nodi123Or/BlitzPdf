@@ -20,6 +20,8 @@ public sealed class PdfTemplate
 {
     private readonly CompiledDocument _document;
     private readonly string _baseDirectory;
+    private readonly Lock _folderLock = new();
+    private string[] _allowedFolders;
     private readonly ConcurrentDictionary<string, Image> _imageFiles = new(StringComparer.Ordinal);
     private readonly ConditionalWeakTable<byte[], Image> _imageBytes = [];
     private readonly ConcurrentDictionary<string, SvgImage> _svgFiles = new(StringComparer.Ordinal);
@@ -30,6 +32,7 @@ public sealed class PdfTemplate
     {
         _document = document;
         _baseDirectory = baseDirectory;
+        _allowedFolders = [TemplatePaths.Combine(baseDirectory, ".")]; // also right for "" (the current directory)
     }
 
     /// <summary>Loads a template from a file; relative paths (fonts, images) are resolved against the template folder.</summary>
@@ -71,6 +74,34 @@ public sealed class PdfTemplate
         ArgumentNullException.ThrowIfNull(compose);
         _codeComponents[name] = compose;
         return this;
+    }
+
+    /// <summary>
+    /// Allows paths that come from data (<c>src="{product.Photo}"</c>) to lead into this folder too. Without it such a
+    /// path must stay in the folder of the template, because the data may come from a user: a path to any other file,
+    /// or to another computer, is a <see cref="TemplateException"/>. Paths written in the template itself are not
+    /// limited. A symbolic link inside an allowed folder is followed.
+    /// </summary>
+    /// <param name="folder">The folder; subfolders are included. A relative path starts at the folder of the template.</param>
+    public PdfTemplate AllowFolder(string folder)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(folder);
+        var full = TemplatePaths.Combine(_baseDirectory, folder);
+        lock (_folderLock)
+            _allowedFolders = [.. _allowedFolders, full];
+        return this;
+    }
+
+    private string ResolvePath(string path, SourceLocation location, bool fromData)
+    {
+        // Checked before the file system is asked: already looking for a file on another computer would contact it.
+        if (fromData)
+        {
+            var full = TemplatePaths.Combine(_baseDirectory, path);
+            if (!Array.Exists(Volatile.Read(ref _allowedFolders), folder => TemplatePaths.IsInside(folder, full)))
+                throw new TemplateException($"The path '{path}' comes from data and leads out of the template folder. Allow its folder with PdfTemplate.AllowFolder, or pass the bytes of the file.", location);
+        }
+        return TemplatePaths.ResolveFile(_baseDirectory, path);
     }
 
     /// <summary>Culture for formatting numbers and dates (the document's <c>culture</c> attribute, otherwise invariant).</summary>
@@ -124,8 +155,12 @@ public sealed class PdfTemplate
     }
 
     /// <summary>Renders the PDF directly into a stream.</summary>
-    public void Render(Stream output, object? data = null, IReadOnlyDictionary<string, object?>? variables = null) =>
-        CreateDocument(data, variables).WriteTo(output);
+    /// <param name="output">The stream; it is left open.</param>
+    /// <param name="data">The root data, see <see cref="CreateDocument"/>.</param>
+    /// <param name="variables">Additional variables, see <see cref="CreateDocument"/>.</param>
+    /// <param name="cancellationToken">Stops the work, between two pages, with an <see cref="OperationCanceledException"/>.</param>
+    public void Render(Stream output, object? data = null, IReadOnlyDictionary<string, object?>? variables = null, CancellationToken cancellationToken = default) =>
+        CreateDocument(data, variables).WriteTo(output, cancellationToken);
 
     private static DateTimeOffset? ToDate(string attribute, DataItem item, SourceLocation location) => item.Scalar switch
     {
@@ -146,7 +181,7 @@ public sealed class PdfTemplate
     internal Action<Box, IReadOnlyDictionary<string, DataItem>>? FindCodeComponent(string name) => _codeComponents.GetValueOrDefault(name);
 
     /// <summary>Image from a value: <see cref="Image"/>, bytes or a path (relative to the template folder); cached.</summary>
-    internal Image ResolveImage(DataItem value, SourceLocation location)
+    internal Image ResolveImage(DataItem value, SourceLocation location, bool fromData)
     {
         try
         {
@@ -154,7 +189,7 @@ public sealed class PdfTemplate
             {
                 Image image => image,
                 byte[] bytes => _imageBytes.GetValue(bytes, Image.FromBytes),
-                string { Length: > 0 } path => _imageFiles.GetOrAdd(TemplatePaths.ResolveFile(_baseDirectory, path), static p =>
+                string { Length: > 0 } path => _imageFiles.GetOrAdd(ResolvePath(path, location, fromData), static p =>
                     File.Exists(p) ? Image.FromFile(p) : throw new FileNotFoundException($"Image '{p}' does not exist.", p)),
                 null or string => throw new TemplateException("<image src> is empty.", location),
                 var other => throw new TemplateException($"<image src>: a value of type {other.GetType().Name} is not an image (expected Image, byte[] or a path).", location),
@@ -168,7 +203,7 @@ public sealed class PdfTemplate
     }
 
     /// <summary>The content of an attachment from a value: bytes, or a path relative to the template folder (then also its file name).</summary>
-    internal (byte[] Data, string? FileName) ResolveAttachment(DataItem value, SourceLocation location)
+    internal (byte[] Data, string? FileName) ResolveAttachment(DataItem value, SourceLocation location, bool fromData)
     {
         try
         {
@@ -177,7 +212,7 @@ public sealed class PdfTemplate
                 case byte[] bytes:
                     return (bytes, null);
                 case string { Length: > 0 } path:
-                    var file = TemplatePaths.ResolveFile(_baseDirectory, path);
+                    var file = ResolvePath(path, location, fromData);
                     return (File.ReadAllBytes(file), Path.GetFileName(file));
                 case null or string:
                     throw new TemplateException("<attachment src> is empty.", location);
@@ -195,7 +230,7 @@ public sealed class PdfTemplate
     /// SVG from a value: <see cref="SvgImage"/>, bytes, markup (text starting with '&lt;') or a path relative to the
     /// template folder. Files and byte arrays are parsed once and cached.
     /// </summary>
-    internal SvgImage ResolveSvg(DataItem value, SourceLocation location)
+    internal SvgImage ResolveSvg(DataItem value, SourceLocation location, bool fromData)
     {
         try
         {
@@ -204,7 +239,7 @@ public sealed class PdfTemplate
                 SvgImage svg => svg,
                 byte[] bytes => _svgBytes.GetValue(bytes, SvgImage.FromBytes),
                 string text when text.TrimStart().StartsWith('<') => SvgImage.Parse(text),
-                string { Length: > 0 } path => _svgFiles.GetOrAdd(TemplatePaths.ResolveFile(_baseDirectory, path), static p =>
+                string { Length: > 0 } path => _svgFiles.GetOrAdd(ResolvePath(path, location, fromData), static p =>
                     File.Exists(p) ? SvgImage.FromFile(p) : throw new FileNotFoundException($"SVG '{p}' does not exist.", p)),
                 null or string => throw new TemplateException("<svg src> is empty.", location),
                 var other => throw new TemplateException($"<svg src>: a value of type {other.GetType().Name} is not an SVG image (expected SvgImage, byte[], markup or a path).", location),

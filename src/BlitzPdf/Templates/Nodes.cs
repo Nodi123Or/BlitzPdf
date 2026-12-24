@@ -358,13 +358,13 @@ internal sealed class SlotNode(SourceLocation location, PatchProgram patch, Slot
 internal sealed class ImageNode(SourceLocation location, PatchProgram patch, Interpolation source, ImageFit fit) : BoxNode(location, patch)
 {
     protected override void Fill(Box box, Scope? scope, RenderContext ctx) =>
-        box.Image(ctx.Template.ResolveImage(source.EvaluateItem(scope, ctx), Location), fit);
+        box.Image(ctx.Template.ResolveImage(source.EvaluateItem(scope, ctx), Location, fromData: !source.IsConstant), fit);
 }
 
 internal sealed class SvgImageNode(SourceLocation location, PatchProgram patch, Interpolation source, ImageFit fit) : BoxNode(location, patch)
 {
     protected override void Fill(Box box, Scope? scope, RenderContext ctx) =>
-        box.Svg(ctx.Template.ResolveSvg(source.EvaluateItem(scope, ctx), Location), fit);
+        box.Svg(ctx.Template.ResolveSvg(source.EvaluateItem(scope, ctx), Location, fromData: !source.IsConstant), fit);
 }
 
 internal sealed class ColumnNode(SourceLocation location, PatchProgram patch, double spacing, Node[] children) : BoxNode(location, patch)
@@ -699,7 +699,7 @@ internal sealed class AttachmentNode(SourceLocation location, Interpolation sour
     public override void Emit(Emitter emitter, Scope? scope, RenderContext ctx)
     {
         var document = ((DocumentEmitter)emitter).Document;
-        var (data, fileName) = ctx.Template.ResolveAttachment(source.EvaluateItem(scope, ctx), Location);
+        var (data, fileName) = ctx.Template.ResolveAttachment(source.EvaluateItem(scope, ctx), Location, fromData: !source.IsConstant);
         if (facturX is { } profile)
         {
             document.AddFacturX(data, profile, facturXVersion?.Evaluate(scope, ctx), relationship);

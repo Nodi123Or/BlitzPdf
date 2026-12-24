@@ -24,7 +24,7 @@ namespace BlitzPdf;
 /// });
 /// doc.Save("invoice.pdf");
 /// </code>
-/// The description can be rendered multiple times (<see cref="WriteTo(Stream)"/>); it is laid out anew each time.
+/// The description can be rendered multiple times (<see cref="WriteTo(Stream, CancellationToken)"/>); it is laid out anew each time.
 /// </summary>
 public sealed partial class PdfDocument
 {
@@ -155,9 +155,13 @@ public sealed partial class PdfDocument
     });
 
     /// <summary>Writes the PDF to a stream (the stream is left open).</summary>
-    public void WriteTo(Stream output) => WriteTo(output, null);
+    /// <param name="cancellationToken">
+    /// Stops the work with an <see cref="OperationCanceledException"/>. It is checked between pages; what was already
+    /// written stays in the stream.
+    /// </param>
+    public void WriteTo(Stream output, CancellationToken cancellationToken = default) => WriteTo(output, null, cancellationToken);
 
-    internal void WriteTo(Stream output, List<TextTrace>? trace)
+    internal void WriteTo(Stream output, List<TextTrace>? trace, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(output);
         if (_pages.Count == 0)
@@ -172,7 +176,7 @@ public sealed partial class PdfDocument
             var first = new DocumentState();
             using (var dry = new PdfDocumentWriter(Stream.Null, new PdfWriterOptions { Compression = CompressionLevel.NoCompression, ObjectStreams = false }))
             {
-                DocumentRenderer.Render(dry, BuildSections(inspect: false), null, first);
+                DocumentRenderer.Render(dry, BuildSections(inspect: false), null, first, cancellationToken);
                 dry.Close();
             }
             state.KnownSections = first.Sections;
@@ -181,7 +185,8 @@ public sealed partial class PdfDocument
         using var writer = CreateWriter(output, new PdfWriterOptions { Compression = Compression, ObjectStreams = ObjectStreams });
         Info.CopyTo(writer.Metadata);
         ApplyStandards(writer);
-        DocumentRenderer.Render(writer, BuildSections(), trace, state);
+        DocumentRenderer.Render(writer, BuildSections(), trace, state, cancellationToken);
+        cancellationToken.ThrowIfCancellationRequested();
         writer.Close();
 
         var positions = new Dictionary<string, IReadOnlyList<ContentPosition>>(state.Positions.Count, StringComparer.Ordinal);
@@ -204,19 +209,30 @@ public sealed partial class PdfDocument
     }
 
     /// <summary>The PDF as a byte array.</summary>
-    public byte[] ToArray()
+    /// <param name="cancellationToken">Stops the work, between two pages, with an <see cref="OperationCanceledException"/>.</param>
+    public byte[] ToArray(CancellationToken cancellationToken = default)
     {
         // Pooled buffer instead of a MemoryStream: only the final array of exact length is allocated.
         using var buffer = new Pdf.ByteBuffer(64 * 1024);
-        WriteTo(new Pdf.ByteBufferStream(buffer));
+        WriteTo(new Pdf.ByteBufferStream(buffer), cancellationToken);
         return buffer.ToArray();
     }
 
-    /// <summary>Saves the PDF to a file (an existing file is overwritten).</summary>
-    public void Save(string path)
+    /// <summary>Saves the PDF to a file (an existing file is overwritten). When it is canceled, no unfinished file stays behind.</summary>
+    /// <param name="cancellationToken">Stops the work, between two pages, with an <see cref="OperationCanceledException"/>.</param>
+    public void Save(string path, CancellationToken cancellationToken = default)
     {
-        using var file = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 16);
-        WriteTo(file);
+        cancellationToken.ThrowIfCancellationRequested(); // before an existing file is touched
+        try
+        {
+            using var file = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 16);
+            WriteTo(file, cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            File.Delete(path);
+            throw;
+        }
     }
 
     /// <summary>

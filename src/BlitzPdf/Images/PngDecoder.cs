@@ -161,8 +161,7 @@ internal static class PngDecoder
     private static PdfImageData Decode(Header h, byte[] compressed, CompressionLevel compression)
     {
         var colorChannels = h.ColorChannels;
-        var color = new byte[(long)h.Width * h.Height * colorChannels];
-        var alpha = new byte[(long)h.Width * h.Height];
+        ResourceLimits.CheckImage("PNG", h.Width, h.Height);
         var bitsPerPixel = h.Channels * h.BitDepth;
         var bpp = Math.Max(1, bitsPerPixel / 8);
 
@@ -191,6 +190,9 @@ internal static class PngDecoder
             if (pw > 0 && ph > 0)
                 rawSize += ph * (1 + ((long)pw * bitsPerPixel + 7) / 8);
         }
+        ResourceLimits.CheckPngData(rawSize, compressed.Length);
+        var color = new byte[(long)h.Width * h.Height * colorChannels];
+        var alpha = new byte[(long)h.Width * h.Height];
         var raw = Inflate(compressed, rawSize);
 
         var offset = 0;

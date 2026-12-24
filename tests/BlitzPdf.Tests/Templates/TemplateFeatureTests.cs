@@ -83,7 +83,7 @@ public class TemplateFeatureTests
     [Fact]
     public void Template_with_all_new_features_renders()
     {
-        var template = PdfTemplate.Parse(Everything);
+        var template = PdfTemplate.Parse(Everything, AppContext.BaseDirectory);
         var document = template.CreateDocument(Data);
         var trace = new List<TextTrace>();
         using var ms = new MemoryStream();

@@ -122,6 +122,7 @@ internal static class WebpDecoder
                     return frame;
                 if (offsetX + frameWidth > canvasWidth || offsetY + frameHeight > canvasHeight)
                     throw Error("the animation frame lies outside the canvas.");
+                ResourceLimits.CheckImage("WebP", canvasWidth, canvasHeight);
                 var canvas = new byte[checked(canvasWidth * canvasHeight * 4)];
                 for (var y = 0; y < frameHeight; y++)
                     frame.AsSpan(y * frameWidth * 4, frameWidth * 4).CopyTo(canvas.AsSpan(((offsetY + y) * canvasWidth + offsetX) * 4));
@@ -137,6 +138,7 @@ internal static class WebpDecoder
         {
             if (!Vp8LDecoder.TryReadHeader(payload, out width, out height, out _))
                 throw Error("invalid VP8L header.");
+            ResourceLimits.CheckImage("WebP", width, height);
             var rgba = new byte[checked(width * height * 4)];
             Vp8LDecoder.Decode(payload, rgba, width, height);
             return rgba;
@@ -145,6 +147,7 @@ internal static class WebpDecoder
         {
             if (!Vp8Decoder.TryReadSize(payload, out width, out height))
                 throw Error("invalid VP8 header.");
+            ResourceLimits.CheckImage("WebP", width, height);
             var rgba = new byte[checked(width * height * 4)];
             Vp8Decoder.Decode(payload, rgba, width, height);
             if (!alphaChunk.IsEmpty)

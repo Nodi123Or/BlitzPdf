@@ -141,6 +141,7 @@ internal static class BmpDecoder
         var h = ReadHeader(data);
         width = h.Width;
         height = h.Height;
+        ResourceLimits.CheckImage("BMP", width, height);
         var rgba = new byte[checked(width * height * 4)];
         var pixels = data[h.DataOffset..];
 

@@ -333,6 +333,9 @@ loaded.
 
 - **Security handlers with certificates (public keys) are not supported.** Only files with passwords can be opened
   and written.
+- **A file that unpacks to more than 256 MB of structure is refused**, as protection against files made to use up the
+  memory. Change it with `ResourceLimits.MaxDecodedPdfBytes`; see
+  [Files and data from users](integration.md#files-and-data-from-users).
 - **Files larger than 2 GB are not supported.** A file is read into memory as a whole.
 - **Bookmarks of appended files are not merged**; the result has those of the first file.
 - When pages are removed from a **tagged PDF**, the structure tree stays whole, with the entries of the removed pages.

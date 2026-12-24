@@ -286,7 +286,10 @@ internal sealed class PdfStm : PdfObj
     }
 
     /// <summary>The data with every filter removed. Throws <see cref="PdfOperationException"/> for filters that cannot be decoded (images).</summary>
-    public byte[] Decode() => StreamFilters.Decode(Encoded, Dict);
+    public byte[] Decode() => Decode(ResourceLimits.MaxDecodedPdfBytes);
+
+    /// <summary>Like <see cref="Decode()"/>, with at most the given number of bytes.</summary>
+    public byte[] Decode(long limit) => StreamFilters.Decode(Encoded, Dict, limit);
 }
 
 /// <summary>

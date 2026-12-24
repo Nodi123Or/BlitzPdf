@@ -25,6 +25,17 @@
 - **XMP fragments are checked**: `ExtendMetadata` refuses text that is not made of well-formed `rdf:Description`
   elements.
 
+- **A path from data in a template must stay in the template folder** (`src="{product.Photo}"` of an image, SVG or
+  attachment). Allow other folders with `PdfTemplate.AllowFolder`. Paths written in the template are not limited.
+- **Images with more than 100 million pixels are not decoded**, and a loaded PDF may not unpack to more than 256 MB
+  (`ResourceLimits`). Before, the limit for an image was 268 million pixels, and there was none for a PDF.
+
+### Safety and control
+
+- A `CancellationToken` for everything that writes a document, an image or an existing PDF file.
+- `ResourceLimits` for files from other people. A small PNG that only claims to be huge costs no memory.
+- The tests run on Linux and Windows for every change, and veraPDF checks the PDF/A and PDF/UA samples.
+
 ### Layout
 
 - Rounded corners (`CornerRadius`), linear gradients for backgrounds and borders, shadows, and the alignment of a

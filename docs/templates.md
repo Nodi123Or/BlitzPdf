@@ -79,6 +79,20 @@ document.Save("cities.pdf");
 - The data can be an object, a dictionary, JSON, or rows from Excel, CSV or a database; see [Data sources](data.md).
 - Variables are extra values next to the data, for example an `Image` or the name of the user.
 
+### Paths from data
+
+`<image>`, `<svg>` and `<attachment>` can take their path from the data: `src="{product.Photo}"`. Such a path must stay
+in the folder of the template, because the data may come from a user. `../secret.pdf`, `C:\Windows\win.ini` or
+`\\server\share\a.png` is a `TemplateException`. Allow other folders by name:
+
+<!-- snippet kind=none -->
+```csharp
+var template = PdfTemplate.Load("templates/catalog.xml").AllowFolder("/data/product-photos");
+```
+
+A path written in the template itself, such as `src="../shared/logo.png"`, is not limited. A template from a string or
+a stream uses its `baseDirectory`, which is the current directory when it is not given.
+
 ## Structure
 
 <!-- snippet kind=none -->

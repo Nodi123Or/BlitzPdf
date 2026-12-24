@@ -1027,16 +1027,16 @@ sealed class PdfDocument
     static PdfDocument Merge(IEnumerable<PdfDocument> documents, bool continuousPageNumbers = false);  // One document made of the pages of several, in the given order. Every part keeps its own text style and fonts; metadata and settings are those of the first document.
     static PdfDocument Merge(params PdfDocument[] documents);
     PdfDocument AddPage(PageSize size, Margins margin, Action<Page> compose);
-    void WriteTo(Stream output);  // Writes the PDF to a stream (the stream is left open).
-    byte[] ToArray();  // The PDF as a byte array.
-    void Save(string path);  // Saves the PDF to a file (an existing file is overwritten).
+    void WriteTo(Stream output, CancellationToken cancellationToken = default(CancellationToken));  // Writes the PDF to a stream (the stream is left open).
+    byte[] ToArray(CancellationToken cancellationToken = default(CancellationToken));  // The PDF as a byte array.
+    void Save(string path, CancellationToken cancellationToken = default(CancellationToken));  // Saves the PDF to a file (an existing file is overwritten). When it is canceled, no unfinished file stays behind.
     string SaveAndOpen(string? path = null);  // Saves the PDF and opens it in the default PDF viewer: handy while designing a document. Without a path the file goes to the temporary folder.
-    IReadOnlyList<byte[]> ToImages(ImageExportOptions? options = null);  // Renders every page to an image (PNG by default, at 288 DPI) and returns the encoded files in page order. The layout pass is the one used for PDF, so the pages are identical to the PDF's. Pages, and the parts of a large page, are rasterized and encoded on several threads.
-    IEnumerable<byte[]> EnumerateImages(ImageExportOptions? options = null);  // Renders the pages to images one at a time, as they are asked for: only one page's pixels are in memory at once (a page is still rasterized and encoded on several threads). The document is laid out when the enumeration starts.
-    void SaveImages(Func<int, string> pathForPageIndex, ImageExportOptions? options = null);  // Renders every page to an image file. pathForPageIndex gives the file path for a page index (0-based); existing files are overwritten.
-    IReadOnlyList<string> ToSvg();  // Every page as a standalone SVG document, in page order. Text is written as glyph outlines (no fonts are needed to show it, and it looks exactly as in the PDF); images are embedded.
-    IEnumerable<string> EnumerateSvg();  // The pages as SVG documents one at a time, as they are asked for. The document is laid out when the enumeration starts.
-    void SaveSvg(Func<int, string> pathForPageIndex);  // Saves every page as an SVG file (UTF-8). pathForPageIndex gives the file path for a page index (0-based); existing files are overwritten.
+    IReadOnlyList<byte[]> ToImages(ImageExportOptions? options = null, CancellationToken cancellationToken = default(CancellationToken));  // Renders every page to an image (PNG by default, at 288 DPI) and returns the encoded files in page order. The layout pass is the one used for PDF, so the pages are identical to the PDF's. Pages, and the parts of a large page, are rasterized and encoded on several threads.
+    IEnumerable<byte[]> EnumerateImages(ImageExportOptions? options = null, CancellationToken cancellationToken = default(CancellationToken));  // Renders the pages to images one at a time, as they are asked for: only one page's pixels are in memory at once (a page is still rasterized and encoded on several threads). The document is laid out when the enumeration starts.
+    void SaveImages(Func<int, string> pathForPageIndex, ImageExportOptions? options = null, CancellationToken cancellationToken = default(CancellationToken));  // Renders every page to an image file. pathForPageIndex gives the file path for a page index (0-based); existing files are overwritten.
+    IReadOnlyList<string> ToSvg(CancellationToken cancellationToken = default(CancellationToken));  // Every page as a standalone SVG document, in page order. Text is written as glyph outlines (no fonts are needed to show it, and it looks exactly as in the PDF); images are embedded.
+    IEnumerable<string> EnumerateSvg(CancellationToken cancellationToken = default(CancellationToken));  // The pages as SVG documents one at a time, as they are asked for. The document is laid out when the enumeration starts.
+    void SaveSvg(Func<int, string> pathForPageIndex, CancellationToken cancellationToken = default(CancellationToken));  // Saves every page as an SVG file (UTF-8). pathForPageIndex gives the file path for a page index (0-based); existing files are overwritten.
     PdfDocument AddAttachment(AttachmentOptions options);  // Embeds a file in the document (the paper clip of PDF viewers), with its relationship to the document (/AFRelationship). PDF/A-3 allows any file, PDF/A-2 only PDF/A files (set MimeType to application/pdf). A file read from FilePath is read now.
     PdfDocument AddAttachment(string fileName, byte[] data, string? mimeType = null, string? description = null, AttachmentRelationship relationship = Unspecified);  // Embeds a file given as bytes; see AddAttachment.
     PdfDocument ExtendMetadata(string xmpRdfFragment);  // Extends the XMP metadata of the document: the given rdf:Description element(s) are added to the packet, after the description made from Info. A document with a fragment gets an XMP metadata stream even without PDF/A. Under PDF/A, properties of a namespace the standard does not know need a description of their schema (pdfaExtension:schemas) in the fragment.
@@ -1085,9 +1085,9 @@ sealed class PdfOperation
     PdfOperation ExtendMetadata(string xmpRdfFragment);  // Extends the XMP metadata of the document: the given rdf:Description element(s) are inserted before </rdf:RDF>. A document without XMP metadata first gets a packet built from its information dictionary (title, author, dates…). The metadata stream is written uncompressed, as archiving standards and e-invoice formats (ZUGFeRD / Factur-X) require.
     PdfOperation Linearize(bool linearize = true);  // Writes a linearized file ("fast web view"): a viewer that loads the file over a network can show the first page before the rest has arrived. A linearized file uses classic cross-reference tables, so it is somewhat larger than the default output.
     PdfOperation UseObjectStreams(bool objectStreams);  // true (default): objects without stream data are packed into compressed object streams and the cross-reference data is a stream (PDF 1.5), which gives the smallest file. false: a classic cross-reference table, for very old tools.
-    void Save(string path);  // Saves the result to a file (an existing file is overwritten, also the file that was loaded). The file is replaced only after the result was written completely.
-    byte[] ToArray();  // The result as a byte array.
-    void WriteTo(Stream output);  // Writes the result to a stream (the stream is left open).
+    void Save(string path, CancellationToken cancellationToken = default(CancellationToken));  // Saves the result to a file (an existing file is overwritten, also the file that was loaded). The file is replaced only after the result was written completely.
+    byte[] ToArray(CancellationToken cancellationToken = default(CancellationToken));  // The result as a byte array.
+    void WriteTo(Stream output, CancellationToken cancellationToken = default(CancellationToken));  // Writes the result to a stream (the stream is left open).
     int PageCount { get; }  // The number of pages the result has at this point.
     bool IsEncrypted { get; }  // The loaded file is encrypted.
 }
@@ -1176,8 +1176,9 @@ sealed class PdfTemplate
     static PdfTemplate Load(Stream stream, string? baseDirectory = null, string? name = null);  // Loads a template from a stream.
     static PdfTemplate Parse(string xml, string? baseDirectory = null, string? name = null);  // Template from XML text.
     PdfTemplate RegisterComponent(string name, Action<Box, IReadOnlyDictionary<string, DataItem>> compose);  // Registers a C# component for <use component="name" … />. Attributes that are not box/text attributes are passed as arguments (expression values, e.g. party="{invoice.Seller}").
+    PdfTemplate AllowFolder(string folder);  // Allows paths that come from data (src="{product.Photo}") to lead into this folder too. Without it such a path must stay in the folder of the template, because the data may come from a user: a path to any other file, or to another computer, is a TemplateException. Paths written in the template itself are not limited. A symbolic link inside an allowed folder is followed.
     PdfDocument CreateDocument(object? data = null, IReadOnlyDictionary<string, object?>? variables = null);  // Creates a document from data. Fields of the root data are directly available in expressions ({shops}), and variables take precedence (e.g. source, now, images).
-    void Render(Stream output, object? data = null, IReadOnlyDictionary<string, object?>? variables = null);  // Renders the PDF directly into a stream.
+    void Render(Stream output, object? data = null, IReadOnlyDictionary<string, object?>? variables = null, CancellationToken cancellationToken = default(CancellationToken));  // Renders the PDF directly into a stream.
     CultureInfo Culture { get; }  // Culture for formatting numbers and dates (the document's culture attribute, otherwise invariant).
 }
 ```
@@ -1223,6 +1224,19 @@ static class Placeholders
     static DateTime DateTime();  // A date and time within the ten years before 2026.
     static Color Color();  // A saturated color of the Material palette.
     static Color BackgroundColor();  // A light color of the Material palette, suitable behind dark text.
+}
+```
+
+### ResourceLimits
+
+Limits for files that come from somebody else. A small compressed file can describe a huge amount of data; a file that needs more than these limits is refused with an exception before the memory is used. The limits apply to the whole process: set them once, at the start of the program.
+
+<!-- snippet kind=none -->
+```csharp
+static class ResourceLimits
+{
+    static long MaxImagePixels { get; set; }  // The largest image that is decoded, in pixels (width × height); 100 million by default. A decoded pixel takes 4 bytes, so the default allows 400 MB for one image. A larger image is an ImageFormatException. JPEG images, and PNG images without transparency, go into a PDF without being decoded, so the limit applies to them only when they are resampled or a page is exported as an image.
+    static long MaxDecodedPdfBytes { get; set; }  // The most data, in bytes, that one compressed stream of a loaded PDF may unpack to, and also the most that the structure of one file (its object and cross-reference streams) may take in total; 256 MB by default. More is a PdfOperationException. Images, fonts and page content that are only copied are not unpacked and do not count.
 }
 ```
 

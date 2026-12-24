@@ -19,6 +19,13 @@ internal static class TemplatePaths
     public static string Combine(string baseDirectory, string path) =>
         Path.GetFullPath(Path.Combine(baseDirectory, path.Trim().Replace('\\', '/')));
 
+    /// <summary>The full path <paramref name="path"/> is in <paramref name="folder"/> (also a full path) or below it.</summary>
+    public static bool IsInside(string folder, string path)
+    {
+        var prefix = Path.EndsInDirectorySeparator(folder) ? folder : folder + Path.DirectorySeparatorChar;
+        return path.StartsWith(prefix, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+    }
+
     /// <summary>
     /// The file at <paramref name="path"/>; when it does not exist with exactly this letter case, the file whose
     /// folders and name differ only in case (on case-insensitive file systems that is the same file anyway).

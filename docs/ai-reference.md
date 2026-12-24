@@ -499,6 +499,14 @@ with `box.SemanticHeading1()` … `SemanticHeading6()`, `SemanticParagraph()`, `
 `SemanticFigure(alt)`, `SemanticIgnore()`. `document.AddAttachment(fileName, bytes, mimeType)` embeds a file and
 `document.AddFacturX(xmlBytes)` makes a Factur-X / ZUGFeRD invoice. PDF/A-1, PDF/A-4 and PDF/UA-2 are not supported.
 
+## Limits, cancellation, untrusted input
+
+- `WriteTo`, `ToArray`, `Save`, `ToImages`, `ToSvg`, `PdfTemplate.Render(..., cancellationToken: token)` and the output
+  methods of `PdfOperation` take a `CancellationToken`.
+- `ResourceLimits.MaxImagePixels` (100 million) and `ResourceLimits.MaxDecodedPdfBytes` (256 MB) are for the process.
+- In a template, a path from data (`src="{photo}"`) must stay in the template folder, or in one allowed with
+  `template.AllowFolder(folder)`. Otherwise it is a `TemplateException`.
+
 ## Not supported
 
 HTML conversion; signing; form fields; changing or reading the content of existing pages; automatic hyphenation;
