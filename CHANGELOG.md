@@ -30,6 +30,11 @@
 - **Images with more than 100 million pixels are not decoded**, and a loaded PDF may not unpack to more than 256 MB
   (`ResourceLimits`). Before, the limit for an image was 268 million pixels, and there was none for a PDF.
 
+### Fixes
+
+- `RegisterSystemFonts` and `RegisterDirectory` skip fonts without outlines, such as Noto Color Emoji on Linux. Before,
+  one such file ended the registration with a `FontFormatException`.
+
 ### Safety and control
 
 - A `CancellationToken` for everything that writes a document, an image or an existing PDF file.
