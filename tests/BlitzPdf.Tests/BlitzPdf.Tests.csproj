@@ -4,6 +4,8 @@
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
     <RootNamespace>BlitzPdf.Tests</RootNamespace>
+    <!-- Rendering a test document takes milliseconds: passing the cancellation token of the test everywhere is only noise. -->
+    <NoWarn>$(NoWarn);xUnit1051</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>

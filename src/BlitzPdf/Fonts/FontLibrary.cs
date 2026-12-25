@@ -152,7 +152,8 @@ public sealed class FontLibrary
                     Register(FontFace.Load(data, index));
                     count++;
                 }
-                catch (Exception e) when (e is FormatException or InvalidDataException or NotSupportedException or ArgumentException)
+                catch (Exception e) when (e is FontFormatException or FormatException or InvalidDataException or NotSupportedException or ArgumentException
+                    or IndexOutOfRangeException or OverflowException)
                 {
                     // Not a font this library can use (bitmap fonts, damaged files…).
                 }

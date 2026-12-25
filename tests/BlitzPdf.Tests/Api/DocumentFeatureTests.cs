@@ -210,6 +210,34 @@ public class DocumentFeatureTests
         Assert.Throws<FileNotFoundException>(() => embedded.RegisterEmbeddedResource(typeof(FontLibrary).Assembly, "Nope.ttf"));
     }
 
+    /// <summary>For example Noto Color Emoji, which is installed on most Linux desktops: pictures instead of outlines.</summary>
+    [Fact]
+    public void Fonts_that_cannot_be_used_are_skipped_when_a_folder_is_registered()
+    {
+        var folder = Directory.CreateTempSubdirectory("blitzpdf-fonts-").FullName;
+        try
+        {
+            var font = File.ReadAllBytes(BlitzPdf.Tests.Infrastructure.TestFiles.TestFont("NotoSans-Regular.ttf"));
+            File.WriteAllBytes(Path.Combine(folder, "good.ttf"), font);
+            var bitmap = (byte[])font.Clone();
+            var glyf = bitmap.AsSpan().IndexOf("glyf"u8);
+            "CBDT"u8.CopyTo(bitmap.AsSpan(glyf)); // no outlines any more
+            Assert.Throws<FontFormatException>(() => FontFace.Load(bitmap));
+            File.WriteAllBytes(Path.Combine(folder, "a-bitmap.ttf"), bitmap);
+            File.WriteAllBytes(Path.Combine(folder, "b-cut.ttf"), font[..2000]);
+            File.WriteAllText(Path.Combine(folder, "c-text.ttf"), "not a font");
+            File.WriteAllBytes(Path.Combine(folder, "d-empty.ttf"), []);
+
+            var fonts = new FontLibrary();
+            Assert.Equal(1, fonts.RegisterDirectory(folder));
+            Assert.Equal("Noto Sans", Assert.Single(fonts.Families));
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
     [Fact]
     public void System_fonts_can_be_registered()
     {
