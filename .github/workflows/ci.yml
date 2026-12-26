@@ -18,14 +18,20 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
+        # Every target of the package.
+        framework: [net8.0, net9.0, net10.0, net11.0]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
+    env:
+      TestFramework: ${{ matrix.framework }} # read by BlitzPdf.Tests.csproj
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with:
-          # 11 builds every target; the tests run on 10.
+          # The SDK of 11 builds every target; the others bring the runtimes for the tests.
           dotnet-version: |
+            8.0.x
+            9.0.x
             10.0.x
             11.0.x
       - run: dotnet build -c Release
@@ -34,3 +40,11 @@ jobs:
       - name: Validate PDF/A and PDF/UA with veraPDF
         if: runner.os == 'Linux'
         run: bash tools/validate-standards.sh
+
+  # One check for the rules of the main branch: it is green only when every job above is.
+  ci:
+    if: always()
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - run: test "${{ needs.test.result }}" = success

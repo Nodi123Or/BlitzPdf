@@ -29,17 +29,23 @@
   attachment). Allow other folders with `PdfTemplate.AllowFolder`. Paths written in the template are not limited.
 - **Images with more than 100 million pixels are not decoded**, and a loaded PDF may not unpack to more than 256 MB
   (`ResourceLimits`). Before, the limit for an image was 268 million pixels, and there was none for a PDF.
+- **An Excel file may not unpack to more than 256 MB**, and the table made from a sheet may not take more than that
+  (`ResourceLimits.MaxDecodedXlsxBytes`). Before, there was no limit.
 
 ### Fixes
 
 - `RegisterSystemFonts` and `RegisterDirectory` skip fonts without outlines, such as Noto Color Emoji on Linux. Before,
   one such file ended the registration with a `FontFormatException`.
+- `PdfDocument.Save`, `SaveImages` and `SaveSvg` replace an existing file only after the new one is complete. Before, an
+  error left a damaged file in its place, and a cancellation deleted it.
+- `PdfOperation.Save` keeps symbolic links and, on Linux and macOS, the permissions of the file that it replaces.
+- An Excel cell with very many pieces of formatted text no longer takes quadratic time.
 
 ### Safety and control
 
 - A `CancellationToken` for everything that writes a document, an image or an existing PDF file.
 - `ResourceLimits` for files from other people. A small PNG that only claims to be huge costs no memory.
-- The tests run on Linux and Windows for every change, and veraPDF checks the PDF/A and PDF/UA samples.
+- The tests run on Linux and Windows, on .NET 8, 9, 10 and 11, for every change, and veraPDF checks the PDF/A and PDF/UA samples.
 
 ### Layout
 

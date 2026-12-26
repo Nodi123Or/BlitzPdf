@@ -1,6 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
+    <!-- The package has four targets. CI tests each of them: dotnet test -c Release -p:TestFramework=net8.0 -->
+    <TargetFramework Condition="'$(TestFramework)' != ''">$(TestFramework)</TargetFramework>
+    <!-- Written here, so that restore knows it and downloads the app host of the target. -->
+    <OutputType>Exe</OutputType>
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
     <RootNamespace>BlitzPdf.Tests</RootNamespace>

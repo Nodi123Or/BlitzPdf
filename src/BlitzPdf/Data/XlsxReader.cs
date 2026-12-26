@@ -47,7 +47,8 @@ public static class XlsxReader
         options ??= new XlsxOptions();
         try
         {
-            using var zip = new ZipArchive(stream, ZipArchiveMode.Read, leaveOpen: true);
+            using var archive = new ZipArchive(stream, ZipArchiveMode.Read, leaveOpen: true);
+            var zip = new Package(archive);
             var (sheetPath, date1904) = FindSheet(zip, options);
             var sharedStrings = ReadSharedStrings(zip);
             var dateStyles = ReadDateStyles(zip);
@@ -80,7 +81,8 @@ public static class XlsxReader
         ArgumentException.ThrowIfNullOrEmpty(path);
         try
         {
-            using var zip = ZipFile.OpenRead(path);
+            using var archive = ZipFile.OpenRead(path);
+            var zip = new Package(archive);
             return [.. ReadWorkbook(zip).Sheets.Select(s => s.Name)];
         }
         catch (InvalidDataException e)
@@ -97,11 +99,11 @@ public static class XlsxReader
         }
     }
 
-    private static (List<(string Name, string RelId)> Sheets, bool Date1904) ReadWorkbook(ZipArchive zip)
+    private static (List<(string Name, string RelId)> Sheets, bool Date1904) ReadWorkbook(Package zip)
     {
         var sheets = new List<(string, string)>();
         var date1904 = false;
-        using var xml = Open(zip, "xl/workbook.xml");
+        using var xml = zip.Open("xl/workbook.xml");
         while (xml.Read())
         {
             if (xml.NodeType != XmlNodeType.Element || xml.NamespaceURI != MainNs)
@@ -114,7 +116,7 @@ public static class XlsxReader
         return (sheets, date1904);
     }
 
-    private static (string Path, bool Date1904) FindSheet(ZipArchive zip, XlsxOptions options)
+    private static (string Path, bool Date1904) FindSheet(Package zip, XlsxOptions options)
     {
         var (sheets, date1904) = ReadWorkbook(zip);
         if (sheets.Count == 0)
@@ -134,7 +136,7 @@ public static class XlsxReader
             sheet = sheets[options.SheetIndex - 1];
         }
 
-        using var rels = Open(zip, "xl/_rels/workbook.xml.rels");
+        using var rels = zip.Open("xl/_rels/workbook.xml.rels");
         while (rels.Read())
         {
             if (rels.NodeType == XmlNodeType.Element && rels.LocalName == "Relationship" && rels.NamespaceURI == PackageRelNs
@@ -148,12 +150,12 @@ public static class XlsxReader
         throw new FormatException($"XLSX: file for sheet '{sheet.Name}' not found.");
     }
 
-    private static List<string> ReadSharedStrings(ZipArchive zip)
+    private static List<string> ReadSharedStrings(Package zip)
     {
         var result = new List<string>();
-        if (zip.GetEntry("xl/sharedStrings.xml") is null)
+        if (!zip.Contains("xl/sharedStrings.xml"))
             return result;
-        using var xml = Open(zip, "xl/sharedStrings.xml");
+        using var xml = zip.Open("xl/sharedStrings.xml");
         var sb = new StringBuilder();
         var depthPhonetic = -1;
         while (xml.Read())
@@ -191,16 +193,16 @@ public static class XlsxReader
     }
 
     /// <summary>Indices of cell styles (cellXfs) whose number format displays a date.</summary>
-    private static HashSet<int> ReadDateStyles(ZipArchive zip)
+    private static HashSet<int> ReadDateStyles(Package zip)
     {
         var result = new HashSet<int>();
-        if (zip.GetEntry("xl/styles.xml") is null)
+        if (!zip.Contains("xl/styles.xml"))
             return result;
 
         var customDate = new HashSet<int>();
         var xfIndex = 0;
         var inCellXfs = false;
-        using var xml = Open(zip, "xl/styles.xml");
+        using var xml = zip.Open("xl/styles.xml");
         while (xml.Read())
         {
             if (xml.NamespaceURI != MainNs)
@@ -250,11 +252,11 @@ public static class XlsxReader
         return false;
     }
 
-    private static List<(int Row, int Column, object? Value)> ReadSheet(ZipArchive zip, string path, List<string> shared,
+    private static List<(int Row, int Column, object? Value)> ReadSheet(Package zip, string path, List<string> shared,
         HashSet<int> dateStyles, bool date1904, bool trim)
     {
         var cells = new List<(int, int, object?)>();
-        using var xml = Open(zip, path);
+        using var xml = zip.Open(path);
         var currentRow = 0;
         var nextColumn = 0;
         while (xml.Read())
@@ -279,7 +281,7 @@ public static class XlsxReader
             var style = int.TryParse(xml.GetAttribute("s"), CultureInfo.InvariantCulture, out var s) ? s : 0;
 
             string? raw = null;
-            string? inline = null;
+            StringBuilder? inline = null;
             if (!xml.IsEmptyElement)
             {
                 var depth = xml.Depth;
@@ -290,7 +292,7 @@ public static class XlsxReader
                     if (xml.LocalName == "v")
                         raw = xml.ReadElementContentAsString();
                     else if (xml.LocalName == "t") // inline string: <is><t>…</t></is> (may have multiple runs)
-                        inline = (inline ?? "") + xml.ReadElementContentAsString();
+                        (inline ??= new StringBuilder()).Append(xml.ReadElementContentAsString());
                     if (xml.NodeType == XmlNodeType.EndElement && xml.Depth == depth)
                         break;
                 }
@@ -299,7 +301,7 @@ public static class XlsxReader
             object? value = type switch
             {
                 "s" => raw is not null && int.TryParse(raw, CultureInfo.InvariantCulture, out var si) && si < shared.Count ? shared[si] : null,
-                "inlineStr" => inline,
+                "inlineStr" => inline?.ToString(),
                 "str" => raw,
                 "b" => raw == "1",
                 "e" => raw, // e.g. #N/A
@@ -359,6 +361,9 @@ public static class XlsxReader
 
         var rowNumbers = cells.Select(c => c.Row).Distinct().Order().ToList();
         var width = cells.Max(c => c.Column);
+        // One cell far to the right makes every row that wide: a small file could ask for gigabytes.
+        if ((long)rowNumbers.Count * width * IntPtr.Size > ResourceLimits.MaxDecodedXlsxBytes)
+            throw TooLarge($"a table with {rowNumbers.Count} rows and {width} columns takes");
         var byRow = cells.GroupBy(c => c.Row).ToDictionary(g => g.Key, g => g.ToList());
 
         string[] columns;
@@ -402,15 +407,57 @@ public static class XlsxReader
         return sb.ToString();
     }
 
-    private static XmlReader Open(ZipArchive zip, string path)
+    private static FormatException TooLarge(string what) =>
+        new($"XLSX: {what} more than allowed ({ResourceLimits.MaxDecodedXlsxBytes} bytes, ResourceLimits.MaxDecodedXlsxBytes).");
+
+    /// <summary>The parts of one workbook. Everything that is unpacked from them counts towards one limit.</summary>
+    private sealed class Package(ZipArchive zip)
     {
-        var entry = zip.GetEntry(path) ?? throw new FormatException($"XLSX: missing part '{path}'.");
-        return XmlReader.Create(entry.Open(), new XmlReaderSettings
+        private long _remaining = ResourceLimits.MaxDecodedXlsxBytes;
+
+        public bool Contains(string path) => zip.GetEntry(path) is not null;
+
+        public XmlReader Open(string path)
         {
-            IgnoreWhitespace = false,
-            IgnoreComments = true,
-            DtdProcessing = DtdProcessing.Prohibit,
-            CloseInput = true,
-        });
+            var entry = zip.GetEntry(path) ?? throw new FormatException($"XLSX: missing part '{path}'.");
+            return XmlReader.Create(new LimitedStream(entry.Open(), this), new XmlReaderSettings
+            {
+                IgnoreWhitespace = false,
+                IgnoreComments = true,
+                DtdProcessing = DtdProcessing.Prohibit,
+                CloseInput = true,
+            });
+        }
+
+        /// <summary>Counts what is really unpacked; the sizes written in the archive can be wrong.</summary>
+        private sealed class LimitedStream(Stream inner, Package package) : Stream
+        {
+            public override int Read(Span<byte> buffer)
+            {
+                var read = inner.Read(buffer);
+                if ((package._remaining -= read) < 0)
+                    throw TooLarge("the file unpacks to");
+                return read;
+            }
+
+            public override int Read(byte[] buffer, int offset, int count) => Read(buffer.AsSpan(offset, count));
+
+            protected override void Dispose(bool disposing)
+            {
+                if (disposing)
+                    inner.Dispose();
+                base.Dispose(disposing);
+            }
+
+            public override bool CanRead => true;
+            public override bool CanSeek => false;
+            public override bool CanWrite => false;
+            public override long Length => throw new NotSupportedException();
+            public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+            public override void Flush() { }
+            public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+            public override void SetLength(long value) => throw new NotSupportedException();
+            public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        }
     }
 }

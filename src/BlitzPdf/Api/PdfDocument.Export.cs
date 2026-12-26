@@ -135,7 +135,11 @@ public sealed partial class PdfDocument
             paths[i] = pathForPageIndex(i) ?? throw new ArgumentException($"No path for page index {i}.", nameof(pathForPageIndex));
         var (atOnce, perPage) = Threads(pages.Count);
         Parallel.For(0, pages.Count, new ParallelOptions { MaxDegreeOfParallelism = atOnce, CancellationToken = cancellationToken },
-            i => File.WriteAllBytes(paths[i], RenderImage(capture, pages[i], options, perPage)));
+            i =>
+            {
+                var image = RenderImage(capture, pages[i], options, perPage);
+                AtomicFile.Write(paths[i], file => file.Write(image));
+            });
     }
 
     /// <summary>
@@ -179,7 +183,7 @@ public sealed partial class PdfDocument
         foreach (var svg in EnumerateSvg(cancellationToken))
         {
             var path = pathForPageIndex(index) ?? throw new ArgumentException($"No path for page index {index}.", nameof(pathForPageIndex));
-            File.WriteAllText(path, svg, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+            AtomicFile.Write(path, file => file.Write(Encoding.UTF8.GetBytes(svg)));
             index++;
         }
     }

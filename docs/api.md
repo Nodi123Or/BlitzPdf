@@ -1029,7 +1029,7 @@ sealed class PdfDocument
     PdfDocument AddPage(PageSize size, Margins margin, Action<Page> compose);
     void WriteTo(Stream output, CancellationToken cancellationToken = default(CancellationToken));  // Writes the PDF to a stream (the stream is left open).
     byte[] ToArray(CancellationToken cancellationToken = default(CancellationToken));  // The PDF as a byte array.
-    void Save(string path, CancellationToken cancellationToken = default(CancellationToken));  // Saves the PDF to a file (an existing file is overwritten). When it is canceled, no unfinished file stays behind.
+    void Save(string path, CancellationToken cancellationToken = default(CancellationToken));  // Saves the PDF to a file. An existing file is replaced only after the new one was written completely: after an error or a cancellation it still has its old content, and no unfinished file stays behind.
     string SaveAndOpen(string? path = null);  // Saves the PDF and opens it in the default PDF viewer: handy while designing a document. Without a path the file goes to the temporary folder.
     IReadOnlyList<byte[]> ToImages(ImageExportOptions? options = null, CancellationToken cancellationToken = default(CancellationToken));  // Renders every page to an image (PNG by default, at 288 DPI) and returns the encoded files in page order. The layout pass is the one used for PDF, so the pages are identical to the PDF's. Pages, and the parts of a large page, are rasterized and encoded on several threads.
     IEnumerable<byte[]> EnumerateImages(ImageExportOptions? options = null, CancellationToken cancellationToken = default(CancellationToken));  // Renders the pages to images one at a time, as they are asked for: only one page's pixels are in memory at once (a page is still rasterized and encoded on several threads). The document is laid out when the enumeration starts.
@@ -1237,6 +1237,7 @@ static class ResourceLimits
 {
     static long MaxImagePixels { get; set; }  // The largest image that is decoded, in pixels (width × height); 100 million by default. A decoded pixel takes 4 bytes, so the default allows 400 MB for one image. A larger image is an ImageFormatException. JPEG images, and PNG images without transparency, go into a PDF without being decoded, so the limit applies to them only when they are resampled or a page is exported as an image.
     static long MaxDecodedPdfBytes { get; set; }  // The most data, in bytes, that one compressed stream of a loaded PDF may unpack to, and also the most that the structure of one file (its object and cross-reference streams) may take in total; 256 MB by default. More is a PdfOperationException. Images, fonts and page content that are only copied are not unpacked and do not count.
+    static long MaxDecodedXlsxBytes { get; set; }  // The most data, in bytes, that the parts of one Excel file (.xlsx) that are read may unpack to in total, and also the most that the table made from a sheet may take, at the size of a reference (8 bytes) for every cell between the first and the last column, also an empty one; 256 MB by default. More is a FormatException. The memory in use while a sheet is read can be several times higher.
 }
 ```
 
