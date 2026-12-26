@@ -218,21 +218,15 @@ public sealed partial class PdfDocument
         return buffer.ToArray();
     }
 
-    /// <summary>Saves the PDF to a file (an existing file is overwritten). When it is canceled, no unfinished file stays behind.</summary>
+    /// <summary>
+    /// Saves the PDF to a file. An existing file is replaced only after the new one was written completely: after an
+    /// error or a cancellation it still has its old content, and no unfinished file stays behind.
+    /// </summary>
     /// <param name="cancellationToken">Stops the work, between two pages, with an <see cref="OperationCanceledException"/>.</param>
     public void Save(string path, CancellationToken cancellationToken = default)
     {
-        cancellationToken.ThrowIfCancellationRequested(); // before an existing file is touched
-        try
-        {
-            using var file = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 16);
-            WriteTo(file, cancellationToken);
-        }
-        catch (OperationCanceledException)
-        {
-            File.Delete(path);
-            throw;
-        }
+        cancellationToken.ThrowIfCancellationRequested();
+        AtomicFile.Write(path, file => WriteTo(file, cancellationToken));
     }
 
     /// <summary>

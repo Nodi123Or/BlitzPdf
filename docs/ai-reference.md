@@ -503,7 +503,9 @@ with `box.SemanticHeading1()` … `SemanticHeading6()`, `SemanticParagraph()`, `
 
 - `WriteTo`, `ToArray`, `Save`, `ToImages`, `ToSvg`, `PdfTemplate.Render(..., cancellationToken: token)` and the output
   methods of `PdfOperation` take a `CancellationToken`.
-- `ResourceLimits.MaxImagePixels` (100 million) and `ResourceLimits.MaxDecodedPdfBytes` (256 MB) are for the process.
+- `ResourceLimits.MaxImagePixels` (100 million), `ResourceLimits.MaxDecodedPdfBytes` and
+  `ResourceLimits.MaxDecodedXlsxBytes` (256 MB each) are for the process.
+- `Save` replaces an existing file only when the new one is complete.
 - In a template, a path from data (`src="{photo}"`) must stay in the template folder, or in one allowed with
   `template.AllowFolder(folder)`. Otherwise it is a `TemplateException`.
 

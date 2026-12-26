@@ -17,7 +17,7 @@
 | `FontFormatException` (`BlitzPdf.Fonts`) | A damaged font file. | When registering |
 | `KeyNotFoundException` | An unknown font family. The message lists the registered families. | When saving |
 | `MissingGlyphException` (`BlitzPdf.Fonts`) | A character that no font has, when `ThrowOnMissingGlyphs` is on. | When saving |
-| `FormatException` | A color that is not `#RGB`, `#ARGB`, `#RRGGBB` or `#AARRGGBB`, or a damaged Excel file. | At the call |
+| `FormatException` | A color that is not `#RGB`, `#ARGB`, `#RRGGBB` or `#AARRGGBB`, a damaged Excel file, or one larger than [`ResourceLimits`](integration.md#files-and-data-from-users) allows. | At the call |
 | `PdfOperationException` | An existing PDF file that is damaged or cannot be processed; see [Existing PDF files](operations.md#errors). | When loading or saving |
 | `PdfPasswordException` | A missing or wrong password for an encrypted file. | When loading |
 

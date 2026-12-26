@@ -11,6 +11,7 @@ public static class ResourceLimits
 {
     private static long s_maxImagePixels = 100_000_000;
     private static long s_maxDecodedPdfBytes = 256L * 1024 * 1024;
+    private static long s_maxDecodedXlsxBytes = 256L * 1024 * 1024;
 
     /// <summary>
     /// The largest image that is decoded, in pixels (width × height); 100 million by default. A decoded pixel takes
@@ -43,6 +44,23 @@ public static class ResourceLimits
         {
             ArgumentOutOfRangeException.ThrowIfNegativeOrZero(value);
             Volatile.Write(ref s_maxDecodedPdfBytes, value);
+        }
+    }
+
+    /// <summary>
+    /// The most data, in bytes, that the parts of one Excel file (.xlsx) that are read may unpack to in total, and also
+    /// the most that the table made from a sheet may take, at the size of a reference (8 bytes) for every cell between the first and the last
+    /// column, also an empty one; 256 MB by default. More is a <see cref="FormatException"/>. The memory in use while
+    /// a sheet is read can be several times higher.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">The value is not positive.</exception>
+    public static long MaxDecodedXlsxBytes
+    {
+        get => Volatile.Read(ref s_maxDecodedXlsxBytes);
+        set
+        {
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(value);
+            Volatile.Write(ref s_maxDecodedXlsxBytes, value);
         }
     }
 
