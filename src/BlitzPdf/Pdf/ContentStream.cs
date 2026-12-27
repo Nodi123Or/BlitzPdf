@@ -483,6 +483,14 @@ internal sealed class ContentStream : IDisposable
         _b.Write(" gs\n"u8);
     }
 
+    /// <summary>Fills with a tiling pattern (from <see cref="PdfDocumentWriter.GetPattern"/>) until the state is restored.</summary>
+    public void SetFillPattern(ReadOnlySpan<byte> resourceName)
+    {
+        _b.Write("/Pattern cs/"u8);
+        _b.Write(resourceName);
+        _b.Write(" scn\n"u8);
+    }
+
     /// <summary>Paints a shading over the current clip (<c>/Sh1 sh</c>).</summary>
     public void PaintShading(ReadOnlySpan<byte> resourceName)
     {

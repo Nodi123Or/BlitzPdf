@@ -41,19 +41,17 @@ internal sealed class TextEllipsis(GlyphRun run, ushort[] glyphs, int[] codePoin
 /// <summary>Result of laying out a paragraph for a single width.</summary>
 internal class TextLayout
 {
-    public TextLayout(ShapedParagraph paragraph, TextLine[] lines, double maxWidth)
+    public TextLayout(ShapedParagraph paragraph, TextLine[] lines, double maxWidth, Dictionary<int, Tab>? tabs = null)
     {
+        Tabs = tabs;
         Paragraph = paragraph;
         Lines = lines;
         MaxWidth = maxWidth;
         var width = 0.0;
         var height = 0.0;
-        var indent = paragraph.DefaultRun.Style.FirstLineIndent;
         for (var i = 0; i < lines.Length; i++)
         {
-            var lineWidth = lines[i].Width;
-            if (indent != 0 && (i == 0 || lines[i - 1].IsHardEnd))
-                lineWidth += indent;
+            var lineWidth = lines[i].Width + IndentOf(i);
             width = i == 0 ? lineWidth : Math.Max(width, lineWidth);
             height += lines[i].Height;
         }
@@ -75,20 +73,25 @@ internal class TextLayout
     /// <summary>Drawn after the last line, when the paragraph was cut (null otherwise).</summary>
     public virtual TextEllipsis? Ellipsis => null;
 
-    /// <summary>Indentation of the first line of every paragraph (<see cref="TextStyle.FirstLineIndent"/>); 0 for most text.</summary>
-    public double FirstLineIndent => Paragraph.DefaultRun.Style.FirstLineIndent;
+    /// <summary>Width and leader of every tab, by the index of its glyph; null = none.</summary>
+    public Dictionary<int, Tab>? Tabs { get; }
 
-    /// <summary>Indentation of line <paramref name="index"/> in pt: the first line of a paragraph is indented.</summary>
+    public readonly record struct Tab(double Width, string? Leader);
+
+    /// <summary>Indentation of line <paramref name="index"/> in pt (<see cref="TextStyle.FirstLineIndent"/>).</summary>
     public double IndentOf(int index)
     {
-        var indent = FirstLineIndent;
-        return indent != 0 && (index == 0 || Lines[index - 1].IsHardEnd) ? indent : 0;
+        var indent = Paragraph.DefaultRun.Style.FirstLineIndent;
+        return indent == 0 ? 0 : IndentOf(indent, index == 0 || Lines[index - 1].IsHardEnd);
     }
+
+    /// <summary>A positive indentation is for the first line of a paragraph, a negative one for all others.</summary>
+    public static double IndentOf(double indent, bool isFirst) => Math.Max(0, isFirst ? indent : -indent);
 }
 
 /// <summary>A layout cut by <see cref="TextStyle.MaxLines"/>, with the text appended to its last line.</summary>
-internal sealed class ClampedTextLayout(ShapedParagraph paragraph, TextLine[] lines, double maxWidth, TextEllipsis ellipsis)
-    : TextLayout(paragraph, lines, maxWidth)
+internal sealed class ClampedTextLayout(ShapedParagraph paragraph, TextLine[] lines, double maxWidth, TextEllipsis ellipsis, Dictionary<int, TextLayout.Tab>? tabs)
+    : TextLayout(paragraph, lines, maxWidth, tabs)
 {
     public override TextEllipsis? Ellipsis { get; } = ellipsis;
 }
@@ -133,12 +136,14 @@ internal static class LineBreaker
         int runFirst = 0, runEnd = 0;
         FontFace? face = null;
         double scale = 0, letterSpacing = 0, wordSpacing = 0;
+        Dictionary<int, TextLayout.Tab>? tabs = null;
 
         var start = 0;
         while (start < count)
         {
-            // The first line of a paragraph is narrower by the indentation.
-            maxWidth = paragraphStart && indent != 0 ? Math.Max(0, fullWidth - indent) : fullWidth;
+            // The first line of a paragraph (or, with a hanging indent, every other line) is narrower by the indentation.
+            var lineIndent = indent != 0 ? TextLayout.IndentOf(indent, paragraphStart) : 0;
+            maxWidth = lineIndent != 0 ? Math.Max(0, fullWidth - lineIndent) : fullWidth;
             // A width up to this limit cannot overflow after rounding down, so the exact check is skipped for it.
             var certainFit = maxWidth - 1e-6;
             var width = 0.0;          // width up to and including glyph i (without the kern of the last one)
@@ -159,13 +164,40 @@ internal static class LineBreaker
                 ref readonly var glyph = ref g[i];
                 var flags = glyph.Flags;
 
-                if ((flags & (GlyphFlags.Newline | GlyphFlags.SoftHyphen)) != 0)
+                if ((flags & (GlyphFlags.Newline | GlyphFlags.SoftHyphen | GlyphFlags.Invisible | GlyphFlags.Tab)) != 0)
                 {
                     if ((flags & GlyphFlags.Newline) != 0)
                     {
                         end = i + 1;
                         hard = true;
                         break;
+                    }
+                    if ((flags & GlyphFlags.Invisible) != 0)
+                    {
+                        if ((flags & GlyphFlags.BreakAfter) != 0 && visibleEnd > start)
+                        {
+                            lastBreak = i;
+                            breakVisibleEnd = visibleEnd;
+                            breakVisibleWidth = visibleWidth;
+                            breakVisibleSpaces = visibleSpaces;
+                        }
+                        continue;
+                    }
+                    if ((flags & GlyphFlags.Tab) != 0)
+                    {
+                        var tab = TabAt(paragraph, i, lineIndent + width, fullWidth);
+                        if (i > start && Overflows(width + tab.Width, maxWidth))
+                        {
+                            end = lastBreak >= start ? lastBreak + 1 : i;
+                            break; // the tab starts the next line
+                        }
+                        (tabs ??= [])[i] = tab;
+                        width += tab.Width;
+                        lastBreak = i;
+                        visibleEnd = breakVisibleEnd = i + 1;
+                        visibleWidth = breakVisibleWidth = width;
+                        visibleSpaces = breakVisibleSpaces = spaces;
+                        continue;
                     }
                     // Soft hyphen: nothing inside a line. The line may end here if the hyphen, drawn then, still fits.
                     var hyphenated = width + paragraph.HyphenAdvance(i);
@@ -250,7 +282,7 @@ internal static class LineBreaker
             // The visible part was summed while scanning and has one font: the sums are already known (the same doubles).
             var line = singleRun && visibleEnd > start
                 ? SingleRunLine(paragraph, start, end, visibleEnd, visibleWidth, visibleSpaces, hard)
-                : MakeLine(paragraph, start, end, hard);
+                : MakeLine(paragraph, start, end, hard, tabs);
             lines.Add(line);
             paragraphStart = hard;
             start = end;
@@ -263,7 +295,7 @@ internal static class LineBreaker
         maxWidth = fullWidth;
         TextEllipsis? ellipsis = null;
         if (paragraphStyle.MaxLines is { } maxLines && lines.Count > maxLines)
-            ellipsis = Clamp(paragraph, lines, maxLines, maxWidth);
+            ellipsis = Clamp(paragraph, lines, maxLines, maxWidth, tabs);
         var spacing = paragraphStyle.ParagraphSpacing;
         if (spacing != 0)
         {
@@ -273,11 +305,52 @@ internal static class LineBreaker
                     lines[i] = lines[i] with { Height = lines[i].Height + spacing };
         }
 
-        return ellipsis is null ? new TextLayout(paragraph, [.. lines], maxWidth) : new ClampedTextLayout(paragraph, [.. lines], maxWidth, ellipsis);
+        return ellipsis is null ? new TextLayout(paragraph, [.. lines], maxWidth, tabs) : new ClampedTextLayout(paragraph, [.. lines], maxWidth, ellipsis, tabs);
+    }
+
+    /// <summary>The width of the tab at glyph <paramref name="index"/>, which starts <paramref name="position"/> pt from the left edge of the text.</summary>
+    private static TextLayout.Tab TabAt(ShapedParagraph p, int index, double position, double fullWidth)
+    {
+        const double Closest = 0.01; // a stop that the text has just reached is behind it
+        var style = p.DefaultRun.Style;
+        TabStop? stop = null;
+        // A hanging indent is a stop of its own.
+        if (-style.FirstLineIndent > position + Closest)
+            stop = new TabStop(-style.FirstLineIndent);
+        foreach (var candidate in style.TabStops ?? [])
+        {
+            if (Math.Min(candidate.Position, fullWidth) <= position + Closest)
+                continue;
+            if (stop is null || candidate.Position < stop.Position)
+                stop = candidate;
+            break; // they are in order
+        }
+        if (stop is null)
+        {
+            var run = p.Runs[p.RunAt(index)];
+            return new TextLayout.Tab(run.Face.GetAdvance(run.Face.GetGlyphId(' ')) * run.Scale, null);
+        }
+
+        var room = Math.Min(stop.Position, fullWidth) - position;
+        if (stop.Alignment == TabAlignment.Left)
+            return new TextLayout.Tab(room, stop.Leader);
+        var g = p.Glyphs;
+        var following = 0.0;
+        var last = index;
+        for (var i = index + 1; i < p.Count && (g[i].Flags & (GlyphFlags.Tab | GlyphFlags.Newline)) == 0 && following < 2 * room; i++)
+        {
+            following += p.Advance(i);
+            last = i;
+        }
+        for (; last > index && (g[last].Flags & GlyphFlags.Space) != 0; last--)
+            following -= p.Advance(last); // spaces at the end hang over
+        if (stop.Alignment == TabAlignment.Center)
+            following /= 2;
+        return new TextLayout.Tab(Math.Max(0, room - following), stop.Leader);
     }
 
     /// <summary>Keeps the first <paramref name="maxLines"/> lines and makes room for the ellipsis at the end of the last one.</summary>
-    private static TextEllipsis? Clamp(ShapedParagraph p, List<TextLine> lines, int maxLines, double maxWidth)
+    private static TextEllipsis? Clamp(ShapedParagraph p, List<TextLine> lines, int maxLines, double maxWidth, Dictionary<int, TextLayout.Tab>? tabs)
     {
         lines.RemoveRange(maxLines, lines.Count - maxLines);
         var last = lines[^1];
@@ -303,12 +376,11 @@ internal static class LineBreaker
         }
 
         // Glyphs are removed from the end of the line until the ellipsis fits.
-        var lastIndent = p.DefaultRun.Style.FirstLineIndent is var firstIndent and not 0 && (lines.Count == 1 || lines[^2].IsHardEnd) ? firstIndent : 0;
-        var limit = maxWidth - lastIndent;
+        var limit = maxWidth - TextLayout.IndentOf(p.DefaultRun.Style.FirstLineIndent, lines.Count == 1 || lines[^2].IsHardEnd);
         var end = last.VisibleEnd;
-        var line = MakeLine(p, last.Start, end, hard: true);
+        var line = MakeLine(p, last.Start, end, hard: true, tabs);
         while (end > last.Start && Overflows(line.Width + width, limit))
-            line = MakeLine(p, last.Start, --end, hard: true);
+            line = MakeLine(p, last.Start, --end, hard: true, tabs);
         lines[^1] = line with { Width = line.Width + width, End = last.End };
         return glyphs.Count == 0 ? null : new TextEllipsis(run, [.. glyphs], [.. codePoints], width);
     }
@@ -338,7 +410,7 @@ internal static class LineBreaker
         return false;
     }
 
-    private static TextLine MakeLine(ShapedParagraph p, int start, int end, bool hard)
+    private static TextLine MakeLine(ShapedParagraph p, int start, int end, bool hard, Dictionary<int, TextLayout.Tab>? tabs)
     {
         var g = p.Glyphs;
         var visibleEnd = end;
@@ -347,6 +419,7 @@ internal static class LineBreaker
 
         var width = 0.0;
         var spaces = 0;
+        var hasTab = false;
         double ascent = 0, descent = 0, height = 0;
         var lastRun = -1;
         var runEnd = start;
@@ -355,6 +428,11 @@ internal static class LineBreaker
             width += p.Advance(i);
             if ((g[i].Flags & GlyphFlags.Space) != 0)
                 spaces++;
+            if (tabs is not null && (g[i].Flags & GlyphFlags.Tab) != 0)
+            {
+                width += tabs[i].Width;
+                hasTab = true;
+            }
             if (i >= runEnd)
             {
                 lastRun = p.RunAt(i);
@@ -390,7 +468,7 @@ internal static class LineBreaker
             Baseline = Baseline(ascent, descent, height),
             Height = height,
             IsHardEnd = hard,
-            SpaceCount = spaces,
+            SpaceCount = hasTab ? 0 : spaces, // text at a tab stop is not moved by justification
         };
     }
 

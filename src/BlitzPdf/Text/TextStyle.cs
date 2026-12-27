@@ -114,8 +114,24 @@ public sealed record TextStyle
     /// <summary>Extra space in pt after every paragraph of a text (paragraphs are separated by line breaks). Paragraph-level: taken from the first part of a text.</summary>
     public double ParagraphSpacing { get; init => field = Guard.Length(value, nameof(ParagraphSpacing)); }
 
-    /// <summary>Indentation in pt of the first line of every paragraph. Paragraph-level: taken from the first part of a text.</summary>
-    public double FirstLineIndent { get; init => field = Guard.Length(value, nameof(FirstLineIndent)); }
+    /// <summary>
+    /// Indentation in pt of the first line of every paragraph. A negative value is a hanging indent: the first line starts at
+    /// the edge and all others are indented by that distance, which is also the first tab stop (<c>"1.\tText"</c>).
+    /// Paragraph-level: taken from the first part of a text.
+    /// </summary>
+    public double FirstLineIndent { get; init => field = Guard.Finite(value, nameof(FirstLineIndent)); }
+
+    /// <summary>
+    /// The places that tab characters (<c>\t</c>) move to, from left to right; null = a tab is a space. Paragraph-level: taken
+    /// from the first part of a text.
+    /// </summary>
+    public IReadOnlyList<TabStop>? TabStops { get; init; }
+
+    /// <summary>A sharp shadow behind the text; null = none.</summary>
+    public TextShadow? Shadow { get; init; }
+
+    /// <summary>A tab moves to a stop, instead of being a space.</summary>
+    internal bool HasTabs => TabStops is { Count: > 0 } || FirstLineIndent < 0;
 
     /// <summary>At most this many lines are shown; the rest is cut and <see cref="Ellipsis"/> is appended. Paragraph-level.</summary>
     public int? MaxLines { get; init => field = value is null or > 0 ? value : throw new ArgumentOutOfRangeException(nameof(MaxLines), value, "Expected at least 1 line."); }
@@ -209,8 +225,27 @@ public sealed record TextStyle
     /// <summary>The same style with extra space in pt after every paragraph.</summary>
     public TextStyle WithParagraphSpacing(double points) => this with { ParagraphSpacing = points };
 
-    /// <summary>The same style with the first line of every paragraph indented by the given distance in pt.</summary>
+    /// <summary>
+    /// The same style with the first line of every paragraph indented by the given distance in pt; a negative distance indents
+    /// all other lines instead (a hanging indent).
+    /// </summary>
     public TextStyle WithFirstLineIndent(double points) => this with { FirstLineIndent = points };
+
+    /// <summary>The same style with these tab stops; without any, a tab is a space.</summary>
+    /// <example><code>
+    /// column.Item().Text(t => t.Style(s => s.WithTabStops(TabStop.AtEnd("."))).Span("Introduction\t").BeginPageNumberOfSection("intro"));
+    /// </code></example>
+    public TextStyle WithTabStops(params TabStop[] stops)
+    {
+        ArgumentNullException.ThrowIfNull(stops);
+        return this with { TabStops = stops.Length == 0 ? null : [.. stops.OrderBy(s => s.Position)] };
+    }
+
+    /// <summary>The same style with a sharp shadow behind the text; the distances are in pt, to the right and down.</summary>
+    public TextStyle WithShadow(double offsetX, double offsetY, Color color) => this with { Shadow = new TextShadow(offsetX, offsetY, color) };
+
+    /// <summary>The same style with the given shadow; null removes it.</summary>
+    public TextStyle WithShadow(TextShadow? shadow) => this with { Shadow = shadow };
 
     /// <summary>Shows at most <paramref name="maxLines"/> lines and ends a cut text with <paramref name="ellipsis"/>.</summary>
     public TextStyle ClampLines(int maxLines, string ellipsis = "…") => this with { MaxLines = maxLines, Ellipsis = ellipsis ?? "" };

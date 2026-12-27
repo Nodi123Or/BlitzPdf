@@ -171,7 +171,7 @@ internal sealed class PdfDocumentWriter : IDisposable
         var font = new EmbeddedFont(face, NextFontName(), _w.Allocate());
         _fonts.Add(font);
         _embeddedFonts.Add(face.Id, font);
-        _capture?.AddFont(font.ResourceName, face);
+        _capture?.AddFont(font);
         return font;
     }
 
@@ -297,8 +297,34 @@ internal sealed class PdfDocumentWriter : IDisposable
         return resource;
     }
 
+    // Colour profiles by content: photos of one camera or one program share theirs.
+    private Dictionary<string, PdfRef>? _colorProfiles;
+
+    /// <summary>The colour space of an image with a colour profile: <c>[/ICCBased …]</c> in place of the device colour space.</summary>
+    private byte[] WithColorProfile(byte[] entries, byte[] profile)
+    {
+        var (name, components) = entries.AsSpan().IndexOf("/DeviceRGB"u8) >= 0 ? ("/DeviceRGB", 3)
+            : entries.AsSpan().IndexOf("/DeviceGray"u8) >= 0 ? ("/DeviceGray", 1) : ("/DeviceCMYK", 4);
+        var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(profile));
+        _colorProfiles ??= [];
+        if (!_colorProfiles.TryGetValue(hash, out var reference))
+        {
+            reference = _w.Allocate();
+            _w.WriteStream(reference, profile, new Images.PdfDictionaryBuilder().Raw("/N ").Int(components).Raw("/Alternate").Raw(name).ToArray());
+            _colorProfiles.Add(hash, reference);
+        }
+        var at = entries.AsSpan().IndexOf(System.Text.Encoding.ASCII.GetBytes(name));
+        var space = new Images.PdfDictionaryBuilder().Raw("[/ICCBased ").Int(reference.Number).Raw(" 0 R]").ToArray();
+        return [.. entries.AsSpan(0, at), .. space, .. entries.AsSpan(at + name.Length)];
+    }
+
+    /// <summary>The characters of the text that no font of the document has.</summary>
+    public IReadOnlyList<MissingCharacter> MissingCharacters() =>
+        [.. _embeddedFonts.Values.SelectMany(f => f.MissingCodePoints.Select(cp => new MissingCharacter(cp, f.Face.FamilyName))).Distinct().OrderBy(m => m.CodePoint)];
+
     private PdfImageResource WriteImage(Images.PdfImageData data)
     {
+        var imageEntries = data.ColorProfile is { } profile ? WithColorProfile(data.Entries, profile) : data.Entries;
         PdfRef? maskRef = null;
         if (data.Alpha is { } alpha)
         {
@@ -315,9 +341,9 @@ internal sealed class PdfDocumentWriter : IDisposable
         if (maskRef is { } m)
             entries.Raw("/SMask ").Int(m.Number).Raw(" 0 R");
         var head = entries.ToArray();
-        var all = new byte[head.Length + data.Entries.Length];
+        var all = new byte[head.Length + imageEntries.Length];
         head.CopyTo(all, 0);
-        data.Entries.CopyTo(all, head.Length);
+        imageEntries.CopyTo(all, head.Length);
         _w.WriteEncodedStream(reference, data.Data, all);
 
         if (data.Orientation is >= 2 and <= 8)
@@ -380,6 +406,60 @@ internal sealed class PdfDocumentWriter : IDisposable
         _formList.Add(resource);
         _capture?.AddForm(resource.Name, content.Bytes, width, height);
         return resource;
+    }
+
+    private readonly Dictionary<(object Key, Layout.Affine Matrix), (byte[] Name, PdfRef Reference)> _patterns = [];
+
+    /// <summary>
+    /// A tiling pattern (ISO 32000-1, 8.7.3): <paramref name="draw"/> draws the tile (0, 0, width, height), and
+    /// <paramref name="matrix"/> places it in the coordinates the content stream that uses the pattern starts with.
+    /// Use it with <see cref="ContentStream.SetFillPattern"/>. The same key and matrix share one pattern.
+    /// </summary>
+    public byte[] GetPattern(object key, double width, double height, in Layout.Affine matrix, Action<ContentStream> draw)
+    {
+        ArgumentNullException.ThrowIfNull(key);
+        ThrowIfClosed();
+        if (_patterns.TryGetValue((key, matrix), out var existing))
+            return existing.Name;
+
+        using var content = new ContentStream { Resources = this };
+        draw(content);
+        var reference = _w.Allocate();
+        var entries = new ByteBuffer(160);
+        try
+        {
+            entries.Write("/Type/Pattern/PatternType 1/PaintType 1/TilingType 1/BBox[0 0 "u8);
+            entries.WriteReal(width);
+            entries.Write((byte)' ');
+            entries.WriteReal(height);
+            entries.Write("]/XStep "u8);
+            entries.WriteReal(width);
+            entries.Write("/YStep "u8);
+            entries.WriteReal(height);
+            entries.Write("/Matrix["u8);
+            entries.WriteFactor(matrix.A);
+            entries.Write((byte)' ');
+            entries.WriteFactor(matrix.B);
+            entries.Write((byte)' ');
+            entries.WriteFactor(matrix.C);
+            entries.Write((byte)' ');
+            entries.WriteFactor(matrix.D);
+            entries.Write((byte)' ');
+            entries.WriteReal(matrix.E);
+            entries.Write((byte)' ');
+            entries.WriteReal(matrix.F);
+            entries.Write("]/Resources "u8);
+            entries.WriteRef(_resourcesRef);
+            _w.WriteStream(reference, content.Bytes, entries.WrittenSpan);
+        }
+        finally
+        {
+            entries.Dispose();
+        }
+        var name = Encoding.ASCII.GetBytes($"P{_patterns.Count + 1}");
+        _patterns.Add((key, matrix), (name, reference));
+        _capture?.AddPattern(name, content.Bytes, width, height, matrix);
+        return name;
     }
 
     /// <summary>
@@ -589,6 +669,12 @@ internal sealed class PdfDocumentWriter : IDisposable
                 b.WriteReal(destination.Top);
                 b.Write(" null]"u8);
             }
+            else
+            {
+                // No such section here: the name stays, so PdfOperation.AddSection can still give it a place.
+                b.Write("/Dest"u8);
+                b.WriteTextString(link.Uri);
+            }
             b.Write(">>"u8);
         }
         else
@@ -616,7 +702,7 @@ internal sealed class PdfDocumentWriter : IDisposable
             if (Standards is { IsStrict: true } && font.UsesMissingGlyph)
                 throw new InvalidOperationException(
                     $"PDF/A and PDF/UA do not allow text without a glyph: font '{font.Face.PostScriptName}' has no glyph for a character of the document " +
-                    "(register a font that has it, or a fallback family: FontLibrary.SetFallbackFamilies; FontLibrary.ThrowOnMissingGlyphs names the character).");
+                    "(register a font that has it, or a fallback family: FontLibrary.SetFallbackFamilies; PdfDocument.MissingCharacters names the characters).");
             font.Write(_w);
         }
 
@@ -661,6 +747,18 @@ internal sealed class PdfDocumentWriter : IDisposable
         {
             b.Write("/Shading<<"u8);
             foreach (var (name, reference) in _shadings.Values)
+            {
+                b.Write((byte)'/');
+                b.Write(name);
+                b.Write((byte)' ');
+                b.WriteRef(reference);
+            }
+            b.Write(">>"u8);
+        }
+        if (_patterns.Count > 0)
+        {
+            b.Write("/Pattern<<"u8);
+            foreach (var (name, reference) in _patterns.Values)
             {
                 b.Write((byte)'/');
                 b.Write(name);

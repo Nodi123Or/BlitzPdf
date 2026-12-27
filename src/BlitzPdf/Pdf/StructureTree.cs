@@ -368,7 +368,21 @@ internal sealed class StructureBuilder
         w.BeginObject(rootRef);
         b.Write("<</Type/StructTreeRoot/K["u8);
         b.WriteRef(top.Reference);
-        b.Write("]/ParentTree "u8);
+        b.Write((byte)']');
+        // PDF 1.7 knows H1 to H6; deeper headings are types of their own that stand for H6.
+        var deepest = all.Max(node => HeadingLevel(node.Type));
+        if (deepest > 6)
+        {
+            b.Write("/RoleMap<<"u8);
+            for (var level = 7; level <= deepest; level++)
+            {
+                b.Write("/H"u8);
+                b.WriteInt(level);
+                b.Write("/H6"u8);
+            }
+            b.Write(">>"u8);
+        }
+        b.Write("/ParentTree "u8);
         b.WriteRef(parentTree);
         b.Write("/ParentTreeNextKey "u8);
         b.WriteInt(_nextKey);
@@ -376,6 +390,14 @@ internal sealed class StructureBuilder
         w.EndObject();
         return rootRef;
     }
+
+    /// <summary>The deepest heading level (more than anybody needs; it keeps the role map of the file small).</summary>
+    public const int MaxHeadingLevel = 20;
+
+    /// <summary>1 for <c>H1</c> and so on; 0 for a type that is not a heading with a level.</summary>
+    public static int HeadingLevel(string type) =>
+        type.Length is 2 or 3 && type[0] == 'H' && type[1] is >= '1' and <= '9' && (type.Length == 2 || char.IsAsciiDigit(type[2]))
+        && int.Parse(type.AsSpan(1), System.Globalization.CultureInfo.InvariantCulture) is <= MaxHeadingLevel and var level ? level : 0;
 
     private static void Collect(StructNode node, List<StructNode> all, PdfWriter w)
     {

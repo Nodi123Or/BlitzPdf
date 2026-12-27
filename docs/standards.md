@@ -66,7 +66,7 @@ What is tagged without asking:
 
 | Method | Structure type |
 |---|---|
-| `SemanticHeading1()` … `SemanticHeading6()`, `SemanticHeading(level)` | `H1` … `H6` |
+| `SemanticHeading1()` … `SemanticHeading6()`, `SemanticHeading(level)` | `H1` … `H6`; `SemanticHeading` takes levels up to 20. PDF 1.7 has no name for those after 6, so the file says that they are read like `H6`. |
 | `SemanticParagraph()` | `P` |
 | `SemanticList()`, `SemanticListItem()`, `SemanticListLabel()`, `SemanticListItemBody()` | `L`, `LI`, `Lbl`, `LBody` |
 | `SemanticTable()`, `SemanticTableHeader()`, `SemanticTableBody()`, `SemanticTableFooter()`, `SemanticTableRow()`, `SemanticTableCell()` | `Table`, `THead`, `TBody`, `TFoot`, `TR`, `TD` |
@@ -264,7 +264,7 @@ not checked with such a validator.
 | `conformance` | `<document>` | `pdfa-2b`, `pdfa-2u`, `pdfa-2a`, `pdfa-3b`, `pdfa-3u`, `pdfa-3a`, `pdfua-1`; one PDF/A level and `pdfua-1` can be combined |
 | `tagged` | `<document>` | `true`, `false` |
 | `outline-from-headings` | `<document>` | `true` (default), `false` |
-| `semantic` | any box | `h1` … `h6`, `p`, `list`, `list-item`, `list-label`, `list-body`, `table`, `thead`, `tbody`, `tfoot`, `tr`, `th`, `td`, `toc`, `toc-item`, `blockquote`, `quote`, `code`, `figure`, `formula`…, or a standard structure type as it is (`Note`) |
+| `semantic` | any box | `h1` … `h20`, `p`, `list`, `list-item`, `list-label`, `list-body`, `table`, `thead`, `tbody`, `tfoot`, `tr`, `th`, `td`, `toc`, `toc-item`, `blockquote`, `quote`, `code`, `figure`, `formula`…, or a standard structure type as it is (`Note`) |
 | `alt` | any box | alternative text (for `figure`, `formula`, a link) |
 | `lang` | any box | the language of the content |
 | `artifact` | any box | `true`: not part of the structure |

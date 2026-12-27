@@ -161,6 +161,38 @@ internal sealed class TableElement : Element
         _general = _rows.RowSpan is not null || _rows.Order is not null;
     }
 
+    /// <summary>A part of a table whose cells have their places already (see <see cref="SplitTableElement"/>).</summary>
+    public TableElement(IReadOnlyList<TableColumn> columns, IReadOnlyList<(Element Element, CellPosition Place)> header, IReadOnlyList<CellPosition> places,
+        ElementSource body, IReadOnlyList<(Element Element, CellPosition Place)> footer)
+    {
+        _columns = [.. columns];
+        foreach (var column in _columns)
+            if (!column.IsRelative)
+                _constantWidth += column.Size;
+        _header = ElementSource.From(header.Select(c => c.Element).ToArray());
+        _footer = ElementSource.From(footer.Select(c => c.Element).ToArray());
+        _body = body;
+        _headerRows = Order([.. header.Select(c => c.Place)], _header);
+        _footerRows = Order([.. footer.Select(c => c.Place)], _footer);
+        _rows = IsPlain(places) ? PlaceSimple([.. places.Select(p => p.ColumnSpan)], _body) : Order([.. places], _body);
+        _general = _rows.RowSpan is not null || _rows.Order is not null;
+    }
+
+    /// <summary>Automatic placement gives the same places: no row spans, and every row is full.</summary>
+    private bool IsPlain(IReadOnlyList<CellPosition> places)
+    {
+        int row = 0, column = 0;
+        foreach (var place in places)
+        {
+            if (column == _columns.Length)
+                (row, column) = (row + 1, 0);
+            if (place.RowSpan != 1 || place.Row != row || place.Column != column)
+                return false;
+            column += place.ColumnSpan;
+        }
+        return true;
+    }
+
     private Grid PlaceFixed(IReadOnlyList<TableCell> cells, ElementSource source) =>
         cells.Any(c => !Place(c).IsSimple)
             ? PlaceGeneral(cells.Select(Place).ToArray(), source)
@@ -931,16 +963,15 @@ internal sealed class TableElement : Element
     /// Placement with row spans and explicit positions: an automatic cell takes the first place (row by row) where it
     /// does not overlap an earlier cell; a cell with a position goes exactly there and may overlap others.
     /// </summary>
-    private Grid PlaceGeneral(IReadOnlyList<TableCellPlace> places, ElementSource source)
+    private Grid PlaceGeneral(IReadOnlyList<TableCellPlace> places, ElementSource source) => Order(Locate(places, _columns.Length), source);
+
+    /// <summary>The place of every cell in a grid with this many columns.</summary>
+    public static CellPosition[] Locate(IReadOnlyList<TableCellPlace> places, int columns)
     {
-        var columns = _columns.Length;
         var count = places.Count;
-        var rowOf = new int[count];
-        var columnOf = new ushort[count];
-        var spanOf = new ushort[count];
-        var rowSpanOf = new ushort[count];
+        var located = new CellPosition[count];
         var occupied = new List<bool[]>();
-        int cursorRow = 0, cursorColumn = 0, rows = 0;
+        int cursorRow = 0, cursorColumn = 0;
 
         bool Free(int row, int column, int span, int rowSpan)
         {
@@ -981,14 +1012,21 @@ internal sealed class TableElement : Element
                 occupied.Add(new bool[columns]);
             for (var r = row; r < row + rowSpan; r++)
                 occupied[r].AsSpan(column, span).Fill(true);
-            (rowOf[i], columnOf[i], spanOf[i], rowSpanOf[i]) = (row, (ushort)column, (ushort)span, (ushort)rowSpan);
-            rows = Math.Max(rows, row + rowSpan);
+            located[i] = new CellPosition(row, column, span, rowSpan);
         }
+        return located;
+    }
 
-        // Slots = cells ordered by their first row (cells of one row stay in their order).
+    /// <summary>Slots = cells ordered by their first row (cells of one row stay in their order).</summary>
+    private static Grid Order(CellPosition[] places, ElementSource source)
+    {
+        var count = places.Length;
+        var rows = 0;
+        foreach (var place in places)
+            rows = Math.Max(rows, place.Row + place.RowSpan);
         var rowStart = new int[rows + 1];
         for (var i = 0; i < count; i++)
-            rowStart[rowOf[i] + 1]++;
+            rowStart[places[i].Row + 1]++;
         for (var r = 0; r < rows; r++)
             rowStart[r + 1] += rowStart[r];
         var next = rowStart.AsSpan(0, rows).ToArray();
@@ -998,11 +1036,11 @@ internal sealed class TableElement : Element
         var rowSpan2 = new ushort[count];
         for (var i = 0; i < count; i++)
         {
-            var slot = next[rowOf[i]]++;
+            var slot = next[places[i].Row]++;
             order[slot] = i;
-            column2[slot] = columnOf[i];
-            span2[slot] = spanOf[i];
-            rowSpan2[slot] = rowSpanOf[i];
+            column2[slot] = (ushort)places[i].Column;
+            span2[slot] = (ushort)places[i].ColumnSpan;
+            rowSpan2[slot] = (ushort)places[i].RowSpan;
         }
         return new Grid(source, rowStart, column2, span2, rowSpan2, order);
     }

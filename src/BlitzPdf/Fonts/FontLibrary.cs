@@ -88,7 +88,7 @@ public sealed class FontLibrary
     {
         ArgumentNullException.ThrowIfNull(face);
         ArgumentException.ThrowIfNullOrWhiteSpace(family);
-        Add(new Entry(family, face.Weight, face.IsItalic, new Lazy<FontFace>(face)));
+        Add(Entry.For(face, family));
         return face;
     }
 
@@ -96,7 +96,7 @@ public sealed class FontLibrary
     public FontFace Register(FontFace face)
     {
         ArgumentNullException.ThrowIfNull(face);
-        Add(new Entry(face.FamilyName, face.Weight, face.IsItalic, new Lazy<FontFace>(face)));
+        Add(Entry.For(face, face.FamilyName));
         return face;
     }
 
@@ -217,6 +217,7 @@ public sealed class FontLibrary
     /// <summary>
     /// The best font for the requested family, weight and style, or <c>null</c> if the family does not exist.
     /// The weight is chosen by CSS rules (e.g. 500 → 400 if there is no 500; 600 → 700 if there is no 600).
+    /// A variable font gives every weight of its weight axis, and italic when it has a slant axis.
     /// </summary>
     public FontFace? Find(string family, int weight = 400, bool italic = false)
     {
@@ -238,7 +239,7 @@ public sealed class FontLibrary
             if (best is null || Better(e, best, weight, italic))
                 best = e;
         }
-        var face = best?.Face.Value;
+        var face = best?.Select(weight, italic);
         recent[(uint)Interlocked.Increment(ref _recentNext) % (uint)recent.Length] = new Lookup(entries, family, weight, italic, face);
         return face;
     }
@@ -271,10 +272,12 @@ public sealed class FontLibrary
     private static bool Better(Entry a, Entry b, int weight, bool italic)
     {
         // 1. Style takes precedence over weight.
-        if ((a.Italic == italic) != (b.Italic == italic))
-            return a.Italic == italic;
-        // 2. Weight (CSS Fonts Level 4, 5.2 "font-weight" matching).
-        return WeightRank(a.Weight, weight) < WeightRank(b.Weight, weight);
+        int styleA = a.StyleRank(italic), styleB = b.StyleRank(italic);
+        if (styleA != styleB)
+            return styleA < styleB;
+        // 2. Weight (CSS Fonts Level 4, 5.2 "font-weight" matching); a font made for the weight before a variable one.
+        int rankA = WeightRank(a.Nearest(weight), weight), rankB = WeightRank(b.Nearest(weight), weight);
+        return rankA != rankB ? rankA < rankB : a.Axis is null && b.Axis is not null;
     }
 
     /// <summary>Lower rank = better. Encodes the CSS search order as a number.</summary>
@@ -344,7 +347,42 @@ public sealed class FontLibrary
         protected override void Dispose(bool disposing) { }
     }
 
-    private sealed record Entry(string Family, int Weight, bool Italic, Lazy<FontFace> Face);
+    private sealed record Entry(string Family, int Weight, bool Italic, Lazy<FontFace> Face)
+    {
+        /// <summary>The weight axis of a variable font.</summary>
+        public FontAxis? Axis { get; init; }
+
+        /// <summary>The axis that makes a variable font italic, and its value for that.</summary>
+        public (string Tag, double Value)? Slant { get; init; }
+
+        public static Entry For(FontFace face, string family)
+        {
+            (string, double)? slant = null;
+            if (!face.IsItalic && face.Axes.Count > 0)
+                slant = face.Axis("ital") is { Maximum: >= 1 } ? ("ital", 1) : face.Axis("slnt") is { Minimum: < 0 } axis ? ("slnt", axis.Minimum) : null;
+            return new Entry(family, face.Weight, face.IsItalic, new Lazy<FontFace>(face)) { Axis = face.Axis("wght"), Slant = slant };
+        }
+
+        /// <summary>The weight closest to the wanted one that the font can give.</summary>
+        public int Nearest(int weight) => Axis is null ? Weight : (int)Math.Clamp(weight, Math.Ceiling(Axis.Minimum), Math.Floor(Axis.Maximum));
+
+        /// <summary>0 = the wanted style, 1 = a slanted form of an upright font, 2 = the other style.</summary>
+        public int StyleRank(bool italic) => Italic == italic ? 0 : italic && Slant is not null ? 1 : 2;
+
+        public FontFace Select(int weight, bool italic)
+        {
+            var face = Face.Value;
+            var slanted = italic && !Italic && Slant is not null;
+            if (Axis is null && !slanted)
+                return face;
+            var values = new List<(string, double)>(2);
+            if (Axis is not null)
+                values.Add(("wght", Nearest(weight)));
+            if (slanted)
+                values.Add(Slant!.Value);
+            return face.WithVariation([.. values]);
+        }
+    }
 }
 
 /// <summary>A character is missing from the font and from all fallback fonts (see <see cref="FontLibrary.ThrowOnMissingGlyphs"/>).</summary>

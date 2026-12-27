@@ -18,7 +18,10 @@ internal sealed class SvgElement(SvgImage svg, ImageScaling scaling, FontLibrary
     public override SpacePlan Measure(PageContext page, double width, double height)
     {
         var (w, h) = Size(width, height);
-        return w <= width + Epsilon && h <= height + Epsilon ? SpacePlan.Full(w, h) : SpacePlan.Wrap;
+        if (w <= width + Epsilon && h <= height + Epsilon)
+            return SpacePlan.Full(w, h);
+        page.Diagnostics?.Because($"The SVG image is {w:0.##} × {h:0.##} pt at this place; ImageFit.Area makes it as large as fits, and a fixed width or height also limits it.");
+        return SpacePlan.Wrap;
     }
 
     public override void Draw(DrawContext context, double x, double y, double width, double height)

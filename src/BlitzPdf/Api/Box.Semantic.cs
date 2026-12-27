@@ -53,7 +53,7 @@ public sealed partial class Box
     public Box SemanticTag(string type, string? alternativeText = null, string? language = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(type);
-        if (!StandardTypes.Contains(type))
+        if (!StandardTypes.Contains(type) && Pdf.StructureBuilder.HeadingLevel(type) == 0)
             throw new ArgumentException($"'{type}' is not a standard structure type of PDF 1.7 (P, H1…H6, Sect, Div, L, LI, Table, Figure, Span, …).", nameof(type));
         var info = S.Semantic ??= new SemanticInfo();
         if (info.Artifact)
@@ -123,12 +123,15 @@ public sealed partial class Box
     /// <summary>A heading of level 6 (<c>H6</c>); see <see cref="SemanticHeading1"/>.</summary>
     public Box SemanticHeading6() => SemanticTag("H6");
 
-    /// <summary>A heading of the given level, 1 to 6 (<c>H1</c>…<c>H6</c>); see <see cref="SemanticHeading1"/>.</summary>
+    /// <summary>
+    /// A heading of the given level, 1 to 20; see <see cref="SemanticHeading1"/>. PDF has the levels 1 to 6: deeper ones are
+    /// written as <c>H7</c> and so on and marked as a kind of <c>H6</c>; in the outline every level is a level of its own.
+    /// </summary>
     public Box SemanticHeading(int level)
     {
-        if (level is < 1 or > 6)
-            throw new ArgumentOutOfRangeException(nameof(level), level, "A heading level is 1 to 6.");
-        return SemanticTag(level switch { 1 => "H1", 2 => "H2", 3 => "H3", 4 => "H4", 5 => "H5", _ => "H6" });
+        if (level is < 1 or > Pdf.StructureBuilder.MaxHeadingLevel)
+            throw new ArgumentOutOfRangeException(nameof(level), level, $"A heading level is 1 to {Pdf.StructureBuilder.MaxHeadingLevel}.");
+        return SemanticTag("H" + level.ToString(System.Globalization.CultureInfo.InvariantCulture));
     }
 
     /// <summary>A list (<c>L</c>) of <see cref="SemanticListItem"/>.</summary>

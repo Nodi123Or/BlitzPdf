@@ -11,15 +11,16 @@ namespace BlitzPdf.Rendering;
 /// <summary>
 /// Records what a <see cref="PdfDocumentWriter"/> is given while a document is laid out, so that the pages can be
 /// drawn by something other than a PDF viewer: per page its size and content streams (uncompressed, in paint order),
-/// and the resources the streams refer to by name (fonts, images, forms, shadings, opacity states).
+/// and the resources the streams refer to by name (fonts, images, forms, patterns, shadings, opacity states).
 /// </summary>
 internal sealed class PageCapture
 {
     private readonly Dictionary<PendingPage, CapturedPage> _open = [];
-    private readonly Dictionary<int, GlyphOutlineCache> _fonts = [];
+    private readonly Dictionary<int, (GlyphOutlineCache Outlines, EmbeddedFont Codes)> _fonts = [];
     private readonly Dictionary<int, CapturedImage> _images = [];
     private readonly Dictionary<int, CapturedForm> _forms = [];
     private readonly Dictionary<int, CapturedShading> _shadings = [];
+    private readonly Dictionary<int, CapturedPattern> _patterns = [];
     private readonly Dictionary<int, (double Fill, double Stroke)> _alphaStates = [];
 
     public List<CapturedPage> Pages { get; } = [];
@@ -50,12 +51,16 @@ internal sealed class PageCapture
         _open.Remove(page);
     }
 
-    public void AddFont(ReadOnlySpan<byte> name, FontFace face) => _fonts[Number(name)] = GlyphOutlineCache.For(face);
+    public void AddFont(EmbeddedFont font) => _fonts[Number(font.ResourceName)] = (GlyphOutlineCache.For(font.Face), font);
 
     public void AddImage(ReadOnlySpan<byte> name, Image image) => _images[Number(name)] = new CapturedImage(image);
 
     public void AddForm(ReadOnlySpan<byte> name, ReadOnlySpan<byte> content, double width, double height) =>
         _forms[Number(name)] = new CapturedForm(content.ToArray(), width, height);
+
+    public void AddPattern(ReadOnlySpan<byte> name, ReadOnlySpan<byte> content, double width, double height, in Layout.Affine matrix) =>
+        _patterns[Number(name)] = new CapturedPattern(new CapturedForm(content.ToArray(), width, height),
+            new Affine(matrix.A, matrix.B, matrix.C, matrix.D, matrix.E, matrix.F));
 
     public void AddShading(ReadOnlySpan<byte> name, string dictionary) => _shadings[Number(name)] = CapturedShading.Parse(dictionary);
 
@@ -63,11 +68,14 @@ internal sealed class PageCapture
 
     // ---- Read by the interpreter (names as they appear in a content stream, without the slash) -----
 
-    public GlyphOutlineCache? Font(ReadOnlySpan<byte> name) => _fonts.GetValueOrDefault(Number(name));
+    /// <summary>The outlines of a font, and what its codes in the content stream mean.</summary>
+    public (GlyphOutlineCache? Outlines, EmbeddedFont? Codes) Font(ReadOnlySpan<byte> name) => _fonts.GetValueOrDefault(Number(name));
 
     public CapturedImage? Image(ReadOnlySpan<byte> name) => IsImage(name) ? _images.GetValueOrDefault(Number(name)) : null;
 
     public CapturedForm? Form(ReadOnlySpan<byte> name) => IsImage(name) ? null : _forms.GetValueOrDefault(Number(name));
+
+    public CapturedPattern? Pattern(ReadOnlySpan<byte> name) => _patterns.GetValueOrDefault(Number(name));
 
     public CapturedShading? Shading(ReadOnlySpan<byte> name) => _shadings.GetValueOrDefault(Number(name));
 
@@ -108,6 +116,9 @@ internal sealed class CapturedForm(byte[] content, double width, double height)
     public double Width { get; } = width;
     public double Height { get; } = height;
 }
+
+/// <summary>A tiling pattern: the tile, and where the first one lies in the content stream that uses the pattern.</summary>
+internal sealed record CapturedPattern(CapturedForm Tile, Affine Matrix);
 
 /// <summary>An axial or radial shading: geometry in its own space and the color stops along it.</summary>
 internal sealed class CapturedShading

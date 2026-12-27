@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Text;
 using BlitzPdf.Fonts;
 
@@ -64,12 +65,20 @@ internal sealed class EmbeddedFont : PdfFontResource
         return count;
     }
 
-    /// <summary>Records a glyph obtained some other way (e.g. shaping) together with its Unicode value.</summary>
-    public void MarkUsed(ushort glyph, int codePoint)
+    /// <summary>
+    /// Records a glyph obtained some other way (e.g. shaping) together with its Unicode value. The result is the code
+    /// for the content stream: the glyph itself, or a code of its own when the font has one glyph for two characters.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public ushort MarkUsed(ushort glyph, int codePoint) =>
+        // Nearly always: the glyph is recorded already, with this character (only recorded glyphs have one).
+        glyph != 0 && codePoint != 0 && _unicode[glyph] == codePoint ? glyph : Record(glyph, codePoint);
+
+    private ushort Record(ushort glyph, int codePoint)
     {
         // The first code point wins, so an already used glyph needs nothing (glyph 0 is pre-marked, without a code point).
         if (_used[glyph] && glyph != 0)
-            return;
+            return _unicode[glyph] == codePoint ? glyph : SharedGlyph(glyph, codePoint);
         if (!_used[glyph])
         {
             _used[glyph] = true;
@@ -79,21 +88,70 @@ internal sealed class EmbeddedFont : PdfFontResource
         // .notdef (a character the font lacks) is copied as U+FFFD: without a mapping, readers yield U+0000, which
         // many tools treat as the end of the string (the rest of the text "disappears" on copy/search).
         _unicode.SetIfEmpty(glyph, glyph == 0 ? 0xFFFD : codePoint);
+        if (glyph == 0 && codePoint is not (0 or 0xFFFC))
+            (_missing ??= []).Add(codePoint);
+        return glyph;
     }
 
     /// <summary>Records a glyph that stands for several characters (a ligature): readers copy all of them.</summary>
-    public void MarkUsed(ushort glyph, int codePoint, string text)
+    public ushort MarkUsed(ushort glyph, int codePoint, string text)
     {
-        MarkUsed(glyph, codePoint);
+        if (!_used[glyph] || glyph == 0)
+            MarkUsed(glyph, codePoint);
         if (glyph != 0)
             _unicode.SetText(glyph, text);
+        return glyph;
+    }
+
+    private SortedSet<int>? _missing;
+
+    /// <summary>The characters of the text that the font has no glyph for, in the order of their code points.</summary>
+    public IEnumerable<int> MissingCodePoints => _missing ?? Enumerable.Empty<int>();
+
+    // Codes after the last glyph, for characters whose glyph already stands for another character ('a' and 'A' in a font
+    // of capitals): with one code for both, text copied from the document would have the wrong letters.
+    private Dictionary<(ushort Glyph, int CodePoint), ushort>? _sharedCodes;
+    private List<(ushort Glyph, int CodePoint)>? _aliases;
+
+    /// <summary>The glyph of a code in the content stream.</summary>
+    public ushort GlyphOf(ushort code) =>
+        code < Face.NumGlyphs || _aliases is null || code - Face.NumGlyphs >= _aliases.Count ? code : _aliases[code - Face.NumGlyphs].Glyph;
+
+    private ushort SharedGlyph(ushort glyph, int codePoint)
+    {
+        if (Face.IsCff || codePoint == 0)
+            return glyph; // the codes of these fonts are always the glyphs
+        _sharedCodes ??= [];
+        if (_sharedCodes.TryGetValue((glyph, codePoint), out var code))
+            return code;
+        code = glyph;
+        // Only when the font itself maps both characters to the glyph (not a shaped form), and they are not variants of
+        // one character (space and no-break space, micro sign and mu, the hyphens).
+        if (Face.GetGlyphId(codePoint) == glyph && !SameText(_unicode[glyph], codePoint) && Face.NumGlyphs + (_aliases?.Count ?? 0) < ushort.MaxValue)
+        {
+            code = (ushort)(Face.NumGlyphs + (_aliases ??= []).Count);
+            _aliases.Add((glyph, codePoint));
+        }
+        _sharedCodes.Add((glyph, codePoint), code);
+        return code;
+    }
+
+    private static bool SameText(int a, int b)
+    {
+        if (a == 0 || IsHyphen(a) && IsHyphen(b))
+            return true;
+        if (!Rune.IsValid(a) || !Rune.IsValid(b))
+            return true;
+        return new Rune(a).ToString().Normalize(NormalizationForm.FormKC) == new Rune(b).ToString().Normalize(NormalizationForm.FormKC);
+
+        static bool IsHyphen(int cp) => cp is '-' or 0xAD or 0x2010 or 0x2011 or 0x2212;
     }
 
     /// <summary>Writes all font objects. Called once, at the end of the document.</summary>
     public void Write(PdfWriter w)
     {
         var face = Face;
-        if (!face.IsCff && w.CompressionEnabled && !_unicode.HasTexts)
+        if (!face.IsCff && w.CompressionEnabled && !_unicode.HasTexts && _aliases is null)
         {
             WriteObjects(w, face.Programs.Get(face, _used, _usedBits, _usedCount, _unicode, w), default);
             return;
@@ -122,6 +180,7 @@ internal sealed class EmbeddedFont : PdfFontResource
         var descriptorRef = w.Allocate();
         var fontFileRef = w.Allocate();
         var toUnicodeRef = w.Allocate();
+        var glyphMapRef = _aliases is null ? default : w.Allocate();
         var b = w.Out;
 
         // Type0 (the font used by the content stream)
@@ -141,9 +200,16 @@ internal sealed class EmbeddedFont : PdfFontResource
         b.WriteName(baseFont);
         b.Write("/CIDSystemInfo<</Registry(Adobe)/Ordering(Identity)/Supplement 0>>/FontDescriptor "u8);
         b.WriteRef(descriptorRef);
-        if (!face.IsCff)
+        if (_aliases is not null)
+        {
+            b.Write("/CIDToGIDMap "u8);
+            b.WriteRef(glyphMapRef);
+        }
+        else if (!face.IsCff)
+        {
             b.Write("/CIDToGIDMap/Identity"u8);
-        WriteWidths(b, face, _usedBits);
+        }
+        WriteWidths(b, face, _usedBits, _aliases);
         b.Write(">>"u8);
         w.EndObject();
 
@@ -200,12 +266,39 @@ internal sealed class EmbeddedFont : PdfFontResource
 
         // ToUnicode
         using var cmap = new ByteBuffer(4096);
-        WriteToUnicode(cmap, _used, _unicode);
+        if (_aliases is null)
+        {
+            WriteToUnicode(cmap, _used, _unicode);
+            w.WriteStream(toUnicodeRef, cmap.WrittenSpan);
+            return;
+        }
+
+        // The codes after the last glyph: their characters, and the glyph of every code.
+        var codes = face.NumGlyphs + _aliases.Count;
+        var used = new bool[codes];
+        _used.CopyTo(used, 0);
+        used.AsSpan(face.NumGlyphs).Fill(true);
+        var unicode = new GlyphUnicodeMap(codes);
+        var map = new byte[codes * 2];
+        for (var code = 0; code < codes; code++)
+        {
+            if (!used[code])
+                continue;
+            var alias = code - face.NumGlyphs;
+            var glyph = alias < 0 ? code : _aliases[alias].Glyph;
+            unicode.SetIfEmpty(code, alias < 0 ? _unicode[code] : _aliases[alias].CodePoint);
+            if (alias < 0 && _unicode.TextOf(code) is { } text)
+                unicode.SetText(code, text);
+            map[2 * code] = (byte)(glyph >> 8);
+            map[2 * code + 1] = (byte)glyph;
+        }
+        WriteToUnicode(cmap, used, unicode);
         w.WriteStream(toUnicodeRef, cmap.WrittenSpan);
+        w.WriteStream(glyphMapRef, map);
     }
 
     /// <summary>/W array: consecutive used glyphs are grouped: <c>g [w1 w2 w3]</c>.</summary>
-    private static void WriteWidths(ByteBuffer b, FontFace face, ulong[] used)
+    private static void WriteWidths(ByteBuffer b, FontFace face, ulong[] used, List<(ushort Glyph, int CodePoint)>? aliases)
     {
         var scale = 1000.0 / face.UnitsPerEm;
         b.Write("/W["u8);
@@ -232,6 +325,17 @@ internal sealed class EmbeddedFont : PdfFontResource
         }
         if (previous >= 0)
             b.Write((byte)']');
+        if (aliases is not null)
+        {
+            b.WriteInt(face.NumGlyphs);
+            b.Write((byte)'[');
+            foreach (var (glyph, _) in aliases)
+            {
+                b.WriteReal(face.GetAdvance(glyph) * scale);
+                b.Write((byte)' ');
+            }
+            b.Write((byte)']');
+        }
         b.Write((byte)']');
     }
 

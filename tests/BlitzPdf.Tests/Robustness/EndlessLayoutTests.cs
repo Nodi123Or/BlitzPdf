@@ -163,8 +163,8 @@ public sealed class EndlessLayoutTests
                 Description.Append('K');
                 box = box.KeepTogether();
             }
-            var kind = depth == 0 ? 0 : random.Next(6);
-            Description.Append("TCRtsM"[kind]);
+            var kind = depth == 0 ? 0 : random.Next(depth > 2 ? 7 : 6); // split tables only where they have some room
+            Description.Append("TCRtsMS"[kind]);
             switch (kind)
             {
                 case 0:
@@ -201,6 +201,15 @@ public sealed class EndlessLayoutTests
                         Compose(t.Cell(1, span).Padding(1), depth - 1);
                         for (var i = span + random.Next(0, 4); i > 0; i--)
                             Compose(t.Cell().Border(0.5), depth - 1);
+                    });
+                    break;
+                case 6:
+                    // Two or three parts, one after the other; nothing is repeated, so all text appears once.
+                    box.Table(t =>
+                    {
+                        t.Columns("70", "*", "2*", "*", "90", "2*").SplitColumns(repeatedColumns: 0, spacing: random.Next(3) * 5);
+                        for (var i = random.Next(1, 12); i > 0; i--)
+                            Compose(t.Cell().Border(0.5), random.Next(2));
                     });
                     break;
                 default:

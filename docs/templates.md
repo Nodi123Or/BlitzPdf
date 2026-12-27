@@ -193,7 +193,7 @@ count as false.
 | `<text>` | A paragraph with text, `<span>`, `<br/>`, `<a>`, `<inline>`, `<page-number/>`, `<total-pages/>`, `<section-page/>`; see [below](#links-page-numbers-and-elements-in-a-text). `text-align`: `left`, `center`, `right`, `justify`, `start`, `end`. |
 | `<column spacing>`, `<stack spacing>` | One below the other. |
 | `<row spacing>` with `<col width>` | Side by side; the width is a number, `auto`, `*` or `2*`. |
-| `<table columns="24, *, 2*" extend-last-cells>` | With `<thead>`, `<tfoot>`, `<tr>` and `<td colspan rowspan row column>`. The head and the foot repeat on every page. `row` and `column` (from 1, always together) put a cell at a [fixed place](tables.md#cells-at-a-fixed-place). |
+| `<table columns="24, *, 2*" extend-last-cells split-columns>` | With `<thead>`, `<tfoot>`, `<tr>` and `<td colspan rowspan row column>`. The head and the foot repeat on every page. `row` and `column` (from 1, always together) put a cell at a [fixed place](tables.md#cells-at-a-fixed-place). `split-columns="1"` lets a [wide table](tables.md#wide-tables) continue below itself, and repeats one column. |
 | `<grid columns="3" spacing>` | Fills equal columns row by row. |
 | `<box>` | One child with box attributes. |
 | `<layers>` with `<layer primary>` | Boxes over each other; see [below](#layers-repeated-parts-and-columns). |
@@ -218,7 +218,7 @@ These work on every element that draws something. The box model is the [same as 
 |---|---|
 | `padding`, `margin`; `-top`, `-right`, `-bottom`, `-left`, `-vertical`, `-horizontal` | One to four numbers, as in CSS. |
 | `width`, `height`; `min-width`, `max-width`, `min-height`, `max-height` | Points. |
-| `background`, `border`, `border-top` and so on, `border-color` | A color; `"0.5 #D0D7DE"` for a border. |
+| `background`, `border`, `border-top` and so on, `border-color` | A color; `"0.5 #D0D7DE"` for a border. A color of one side is only for that side. |
 | `align` | `left`, `center`, `right`, `start`, `end`, `top`, `middle`, `bottom`, or two of them: `"right middle"`. |
 | `link`, `bookmark`, `bookmark-level` | |
 
@@ -264,7 +264,9 @@ Text attributes are inherited: `font`, `size`, `weight`, `bold`, `italic`, `unde
 | `position` | `super`, `sub`, `normal` | `Superscript`, `Subscript` |
 | `text-background` | A color. | `WithBackground` |
 | `word-spacing` | A fraction of the font size. | `WithWordSpacing` |
-| `paragraph-spacing`, `first-line-indent` | Points. | `WithParagraphSpacing`, `WithFirstLineIndent` |
+| `paragraph-spacing`, `first-line-indent` | Points; a negative `first-line-indent` is a hanging indent. | `WithParagraphSpacing`, `WithFirstLineIndent` |
+| `tab-stops` | A list of stops: a position in points or `end`, before it optionally `left`, `center` or `right`, after it optionally the characters that fill the gap: `"120, right 200, end ."`. | `WithTabStops` |
+| `text-shadow` | `"offset-x offset-y color"`: `"1.5 1.5 #999999"`. | `WithShadow` |
 | `max-lines`, `ellipsis` | A number of lines; the text that ends a cut text. | `ClampLines` |
 | `break-anywhere` | `true` | `WithBreakAnywhere` |
 | `direction` | `auto`, `ltr`, `rtl` | `WithDirection` |

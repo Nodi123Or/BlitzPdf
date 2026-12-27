@@ -33,7 +33,7 @@ internal static class FontSubsetter
 
         while (top > 0)
         {
-            var glyph = font.GlyphData(stack[--top]);
+            var glyph = Outline(font, stack[--top]);
             if (glyph.Length < 10 || BinaryPrimitives.ReadInt16BigEndian(glyph) >= 0)
                 continue; // empty or simple glyph
 
@@ -59,6 +59,26 @@ internal static class FontSubsetter
             while ((flags & MoreComponents) != 0);
         }
         System.Buffers.ArrayPool<ushort>.Shared.Return(stack);
+    }
+
+    /// <summary>The outline to embed: an invisible one for a glyph with colors, which is drawn above the text.</summary>
+    private static ReadOnlySpan<byte> Outline(FontFace font, int glyph)
+    {
+        if (font.Colors is not { } colors || !colors.Contains((ushort)glyph))
+            return font.GlyphData((ushort)glyph);
+        // Two contours of one point each, in opposite corners: nothing is drawn, but the glyph has a size. Without one,
+        // PDFium (Chrome) skips a piece of text that consists only of such glyphs, and it cannot be found or copied.
+        var data = new byte[26];
+        var width = (short)Math.Min(font.GetAdvance((ushort)glyph), short.MaxValue);
+        var height = font.CapHeight;
+        BinaryPrimitives.WriteInt16BigEndian(data, 2);
+        BinaryPrimitives.WriteInt16BigEndian(data.AsSpan(6), width); // bounds: 0, 0, width, height
+        BinaryPrimitives.WriteInt16BigEndian(data.AsSpan(8), height);
+        BinaryPrimitives.WriteInt16BigEndian(data.AsSpan(12), 1); // the last points of the contours: 0 and 1
+        data[16] = data[17] = 1; // on the curve, with coordinates of two bytes
+        BinaryPrimitives.WriteInt16BigEndian(data.AsSpan(20), width);
+        BinaryPrimitives.WriteInt16BigEndian(data.AsSpan(24), height);
+        return data;
     }
 
     /// <param name="font">Source TrueType font (not CFF).</param>
@@ -93,7 +113,7 @@ internal static class FontSubsetter
         var glyfSize = 0;
         for (var g = 0; g < numGlyphs; g++)
             if (g == 0 || used[g])
-                glyfSize += Align4(font.GlyphData((ushort)g).Length);
+                glyfSize += Align4(Outline(font, g).Length);
 
         // hmtx: the original layout is prefix-compatible, so it is only truncated.
         var numHMetrics = Math.Min(font.NumberOfHMetrics, numGlyphs);
@@ -151,7 +171,7 @@ internal static class FontSubsetter
                     {
                         if (g == 0 || used[g])
                         {
-                            var glyph = font.GlyphData((ushort)g);
+                            var glyph = Outline(font, g);
                             glyph.CopyTo(data[glyfOffset..]);
                             glyfOffset += Align4(glyph.Length);
                         }
@@ -163,7 +183,7 @@ internal static class FontSubsetter
                     {
                         BinaryPrimitives.WriteUInt32BigEndian(data[(g * 4)..], (uint)locaOffset);
                         if (g == 0 || used[g])
-                            locaOffset += Align4(font.GlyphData((ushort)g).Length);
+                            locaOffset += Align4(Outline(font, g).Length);
                     }
                     BinaryPrimitives.WriteUInt32BigEndian(data[(numGlyphs * 4)..], (uint)locaOffset);
                     break;

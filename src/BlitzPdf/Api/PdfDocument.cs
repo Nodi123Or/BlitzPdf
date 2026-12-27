@@ -200,6 +200,7 @@ public sealed partial class PdfDocument
         ApplyStandards(writer);
         DocumentRenderer.Render(writer, BuildSections(), trace, state, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
+        MissingCharacters = writer.MissingCharacters();
         writer.Close();
 
         var positions = new Dictionary<string, IReadOnlyList<ContentPosition>>(state.Positions.Count, StringComparer.Ordinal);
@@ -207,6 +208,18 @@ public sealed partial class PdfDocument
             positions[id] = list;
         CapturedPositions = positions;
     }
+
+    /// <summary>
+    /// The characters that no font had when the document was last written or turned into images: they are drawn as empty
+    /// boxes. Empty before that, and when nothing is missing. To stop with an error at the first one instead, use
+    /// <see cref="FontLibrary.ThrowOnMissingGlyphs"/>.
+    /// </summary>
+    /// <example><code>
+    /// var pdf = document.ToArray();
+    /// foreach (var missing in document.MissingCharacters)
+    ///     logger.LogWarning("No font for {Character}", missing);
+    /// </code></example>
+    public IReadOnlyList<MissingCharacter> MissingCharacters { get; private set; } = [];
 
     /// <summary>Set by the live preview: records where every box is drawn.</summary>
     internal Preview.PreviewInspector? Inspector { get; set; }

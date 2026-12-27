@@ -322,7 +322,7 @@ document.AddPage(PageSize.A6, 24, page =>
 | `EndPageNumberOfSection(name)` | The page on which it ends. |
 | `PageNumberWithinSection(name)` | The current page, counted from the first page of the section. |
 | `TotalPagesWithinSection(name)` | The number of pages of the section. |
-| `SectionLink(text, name)` | Text that jumps to the section; see [links inside a text](text-and-fonts.md#links-and-elements-inside-a-text). |
+| `SectionLink(text, name)` | Text that jumps to the section, also to one in a file that is [merged later](operations.md#bookmarks-and-links); see [links inside a text](text-and-fonts.md#links-and-elements-inside-a-text). |
 
 All of them take a style and a [number format](pages.md#page-numbers) like `PageNumber`. The section may come later
 in the document than the text that prints its page. A document that uses these numbers is laid out twice, so it takes

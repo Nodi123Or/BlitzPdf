@@ -19,6 +19,10 @@ internal enum GlyphFlags : byte
     SoftHyphen = 8,
     /// <summary>The glyph belongs to the one before it (same cluster, or a mark): a word broken by characters never breaks here.</summary>
     NoBreakBefore = 16,
+    /// <summary>An invisible character (zero width space, joiner, control character): it guides the line breaks, but has no width and is not drawn.</summary>
+    Invisible = 32,
+    /// <summary>A tab that moves to a <see cref="TabStop"/>: a run of its own, whose width is known only on its line (<see cref="TextLayout.Tabs"/>).</summary>
+    Tab = 64,
 }
 
 /// <summary>A single shaped glyph. Widths are in pt.</summary>
@@ -159,6 +163,9 @@ internal sealed class GlyphRun
     /// <summary>The run has decorations or a link: its width is needed after the glyphs are written.</summary>
     public bool HasExtras { get; }
 
+    /// <summary>The run is one tab.</summary>
+    public bool IsTab { get; init; }
+
     /// <summary>The element this run stands for, instead of glyphs.</summary>
     public Layout.InlineElement? Inline { get; }
 
@@ -245,7 +252,7 @@ internal class ShapedParagraph
     {
         ref readonly var g = ref Glyphs[index];
         var flags = g.Flags;
-        if ((flags & (GlyphFlags.Newline | GlyphFlags.SoftHyphen)) != 0)
+        if ((flags & (GlyphFlags.Newline | GlyphFlags.SoftHyphen | GlyphFlags.Invisible | GlyphFlags.Tab)) != 0)
             return 0;
         var run = Runs[RunAt(index)];
         var advance = run.Face.GetAdvance(g.Glyph) * run.Scale + run.LetterSpacing;

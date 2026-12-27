@@ -16,6 +16,8 @@ internal sealed class ColumnElement(ElementSource items, double spacing) : Eleme
 
     public override bool IsComplete => _index >= Items.Count;
 
+    public override bool OnlyPageBreakLeft => _index == Items.Count - 1 && Items[_index].OnlyPageBreakLeft;
+
     public override void Reset()
     {
         _index = 0;

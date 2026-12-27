@@ -468,6 +468,24 @@ public class TaggedPdfTests
     }
 
     [Fact]
+    public void Headings_deeper_than_six_are_levels_of_the_outline_and_stand_for_H6()
+    {
+        var pdf = Document(col =>
+        {
+            for (var level = 1; level <= 9; level++)
+                col.Item().SemanticHeading(level).Text($"Level {level}");
+        }).ToArray();
+        var outline = Operations.MergedBookmarkTests.Outline(pdf);
+        Assert.Equal([.. Enumerable.Range(1, 9).Select(level => $"{level} Level {level} → 1")], outline);
+        var structure = PdfStructure.Parse(pdf);
+        Assert.Contains("/RoleMap<</H7/H6/H8/H6/H9/H6>>", structure.DictionaryOf(structure.FindObjects("/Type/StructTreeRoot").Single()));
+        Assert.Single(structure.FindObjects("/S/H9"));
+        // Nothing to map in a document without them.
+        var plain = PdfStructure.Parse(Document(Headings).ToArray());
+        Assert.DoesNotContain("/RoleMap", plain.DictionaryOf(plain.FindObjects("/Type/StructTreeRoot").Single()));
+    }
+
+    [Fact]
     public void Headings_become_outline_entries()
     {
         var pdf = Document(Headings).ToArray();
@@ -573,7 +591,9 @@ public class TaggedPdfTests
         var error = Assert.Throws<InvalidOperationException>(() => box.SemanticParagraph());
         Assert.Contains("H1", error.Message);
         Assert.Throws<InvalidOperationException>(() => box.SemanticIgnore());
-        Assert.Throws<ArgumentOutOfRangeException>(() => new ColumnBuilder().Item().SemanticHeading(7));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new ColumnBuilder().Item().SemanticHeading(21));
+        Assert.Throws<ArgumentException>(() => new ColumnBuilder().Item().SemanticTag("H21"));
+        Assert.Throws<ArgumentException>(() => new ColumnBuilder().Item().SemanticTag("H07"));
         Assert.Throws<InvalidOperationException>(() => new ColumnBuilder().Item().SemanticIgnore().SemanticParagraph());
     }
 

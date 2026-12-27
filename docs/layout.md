@@ -60,7 +60,8 @@ container.Column(column =>
 
 ![Paddings, a margin and a border](images/box-spacing.png)
 
-A border takes no space: the line is centered on the edge of the box. All sides of a box share one border color.
+A border takes no space: the line is centered on the edge of the box. A color given with one side, as in
+`BorderLeft(4, color)`, is only for that side; `Border(width, color)` and `BorderColor(color)` color all of them.
 Negative values are not allowed.
 
 ## Rounded corners, gradients and shadows
@@ -242,7 +243,8 @@ document.AddPage(PageSize.A6, 24, page => page.Content.Column(column =>
 
 ![Two pages with a page break](images/page-flow.png)
 
-- `PageBreak()` is the content of its own item. What follows starts on a new page.
+- `PageBreak()` is the content of its own item. What follows starts on a new page. When nothing follows, it does nothing,
+  so a loop can end every item with a page break.
 - `Empty()` is a box without content, for spacers and blank cells.
 
 Three methods decide what happens to a block at the end of a page:

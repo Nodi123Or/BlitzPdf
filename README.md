@@ -156,7 +156,7 @@ How it was measured, memory and file sizes: [Performance](docs/performance.md).
 | [Templates](docs/templates.md) | The XML template language. |
 | [Data sources](docs/data.md) | Objects, JSON, Excel, CSV and databases. |
 | [Export to images and SVG](docs/export.md) | Pages as PNG, JPEG, WebP or SVG. |
-| [Existing PDF files](docs/operations.md) | Merge, select pages, overlay, encrypt, decrypt, attach files, linearize. |
+| [Existing PDF files](docs/operations.md) | Merge, select pages, overlay, fill in forms, sign, encrypt, decrypt, attach files, linearize. |
 | [Standards and accessibility](docs/standards.md) | Tagged PDF, PDF/UA, PDF/A, attachments, Factur-X and ZUGFeRD. |
 | [Integration](docs/integration.md) | ASP.NET Core, background jobs, containers, Native AOT, tests. |
 | [Performance](docs/performance.md) | Benchmarks and advice for large documents. |
@@ -175,9 +175,9 @@ ready-made text for your `AGENTS.md`, `CLAUDE.md` or Copilot instructions, and p
 
 ## What BlitzPdf does not do
 
-It does not convert HTML, sign documents, create form fields, or change or extract the content of existing pages.
-[Existing files](docs/operations.md) can be merged, split, overlaid, encrypted and decrypted. Words are not hyphenated
-automatically. Arabic, Hebrew and the common Indic scripts are shaped;
+It does not convert HTML, create form fields, or change or extract the content of existing pages.
+[Existing files](docs/operations.md) can be merged, split, overlaid, encrypted and signed, and their forms can be filled
+in. Words are not hyphenated automatically. Arabic, Hebrew and the common Indic scripts are shaped;
 [the limits for other scripts](docs/text-and-fonts.md#right-to-left-and-complex-scripts) are listed in the text guide.
 
 ## Building the repository

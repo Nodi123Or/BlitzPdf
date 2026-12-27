@@ -174,8 +174,8 @@ Box header = page.Header, content = page.Content, footer = page.Footer;
 | Behavior | `Link(uri)`, `Bookmark(title, level = 0)`, `Section(name)`, `SectionLink(name)`, `TextStyle(s => ...)`, `Nested()`, `Apply(box => ...)`, `ApplyIf(condition, box => ...)`, `DebugArea(label?)`, `DebugPointer(name)` |
 | Content | `Text(string, style?, alignment?)`, `Text(text => ...)`, `Image(image, fit)`, `Svg(svg, fit)`, `Column`, `Row`, `Table`, `Layers`, `Decoration`, `MultiColumn`, `Inlined`, `Chart`, `Sparkline(values, options?)`, `QrCode(text, errorCorrection, color?)`, `Code128(text, color?, showText)`, `Ean13(digits, color?, showText)`, `LineHorizontal(thickness, Color?)`, `LineVertical(thickness, Color?)`, `PageBreak()`, `Component(component)`, `Dynamic(component)`, `Lazy(box => ...)`, `Placeholder(label?)`, `Empty()` |
 
-Border and line colors are of type `Color`, not text: `BorderBottom(1, Color.FromHex("#CCCCCC"))`. All sides of a box
-have one border color.
+Border and line colors are of type `Color`, not text: `BorderBottom(1, Color.FromHex("#CCCCCC"))`. A color
+given with one side is only for that side.
 
 <!-- snippet kind=fragment -->
 ```csharp
@@ -254,7 +254,8 @@ Style methods: `WithSize`, `WithColor`, `WithFont`, `WithWeight(100–900)`, `Li
 `Italicized`, `Underlined`, `Overlined`, `StruckThrough`, `WithDecoration(color, thickness, style)`, `Superscript`,
 `Subscript`, `WithBackground`, `WithLetterSpacing(em)`, `WithWordSpacing(em)`, `WithLineHeight(factor)`,
 `WithParagraphSpacing`, `WithFirstLineIndent`, `ClampLines(lines, ellipsis)`, `WithBreakAnywhere`, `WithDirection`,
-`EnableFontFeature("liga")`, `DisableFontFeature`. `\n` starts a new line, `\u00A0` is a space without a break,
+`EnableFontFeature("liga")`, `DisableFontFeature`, `WithShadow(x, y, color)`, `WithTabStops(new TabStop(120), TabStop.AtEnd("."))`
+for `\t` (without stops a tab is a space). A negative `WithFirstLineIndent` is a hanging indent. `\n` starts a new line, `\u00A0` is a space without a break,
 `\u00AD` is a soft hyphen. Text in a box with `AlignRight()` is right-aligned. The default alignment is
 `TextAlignment.Start`: left, or right for right-to-left text.
 
@@ -355,13 +356,17 @@ container.Column(column =>
 
 <!-- snippet kind=none -->
 ```csharp
-FontLibrary.Default.Register("fonts/Roboto-Regular.ttf");   // once, at startup; one file per weight and style
+FontLibrary.Default.Register("fonts/Roboto-Regular.ttf");   // once, at startup; one file per weight and style,
+                                                            // or one variable .ttf font for all weights
 FontLibrary.Default.Register("fonts/Roboto-Bold.ttf");
 FontLibrary.Default.RegisterDirectory("fonts");             // or all .ttf, .otf and .ttc files of a folder
 FontLibrary.Default.SetFallbackFamilies("Noto Sans");       // for characters missing in the font of the text
 document.TextStyle = document.TextStyle.WithFont("Roboto");
 document.TextStyle = document.TextStyle.WithFont("Roboto", "Noto Sans Arabic");   // fallbacks for one style
 ```
+
+After saving, `document.MissingCharacters` lists the characters that no font had. `FontFace.Axes` and
+`WithVariation(("wdth", 75))` give the other axes of a variable font.
 
 Right-to-left text (Arabic, Hebrew) and Indic scripts are shaped and ordered automatically when the font has the
 letters. Ligatures are off by default; `EnableFontFeature("liga")` turns them on.
@@ -380,9 +385,22 @@ PdfOperation.LoadFile("a.pdf")                               // PdfOperation.Loa
     .OverlayFile("stamp.pdf")                                // UnderlayFile for a letterhead
     .Encrypt(new EncryptionOptions { UserPassword = "secret" })
     .Save("result.pdf");                                     // or ToArray(), WriteTo(stream)
+
+PdfOperation.LoadFile("form.pdf")                            // FormFields lists the fields: Name, Kind, Value, Options, Page
+    .FillForm(new Dictionary<string, string?> { ["name"] = "Ana", ["agree"] = "true" })   // or SetField(name, values)
+    .FlattenForm()                                           // optional: the fields become part of the page
+    .AddBookmark("Form", page: 1)                            // Bookmarks, RemoveBookmarks; AddSection(name, page) for SectionLink(name)
+    .Sign(new PdfSignatureOptions                            // PAdES; also TimestampServer, SignData, FieldName, Appearance
+    {
+        Certificate = certificate,                           // X509Certificate2 with a private key
+        Reason = "Approved",
+        Place = new PdfSignaturePlace(Page: 1, X: 350, Y: 700, Width: 180, Height: 60),   // from the top left; optional
+    })
+    .Save("form-signed.pdf");
 ```
 
-`PdfOperation` works on whole pages. It cannot change or read the text of existing pages.
+`PdfOperation` works on whole pages. It cannot change or read the text of existing pages. A file that is only signed keeps
+its earlier signatures; `Sign` together with other steps is an error when the file is signed already.
 
 ### Preview while developing
 
@@ -511,7 +529,7 @@ with `box.SemanticHeading1()` … `SemanticHeading6()`, `SemanticParagraph()`, `
 
 ## Not supported
 
-HTML conversion; signing; form fields; changing or reading the content of existing pages; automatic hyphenation;
-automatic table column widths; borders with a different color on every side; GIF and TIFF images; shaping of Khmer,
+HTML conversion; creating form fields; changing or reading the content of existing pages; automatic hyphenation;
+automatic table column widths; GIF and TIFF images; shaping of Khmer,
 Myanmar, Tibetan and Sinhala; word breaks in Thai text without spaces. Say so when a user asks for one of these,
 instead of inventing a method.

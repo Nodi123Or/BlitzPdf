@@ -13,7 +13,7 @@ internal static class ComplexTextRenderer
     private readonly record struct Piece(int Line, int Run, int First, int End, double X, double Width);
 
     public static void Draw(ContentStream cs, PdfDocumentWriter doc, TextLayout layout, int firstLine, int endLine,
-        double x, double y, double width, TextAlignment alignment, List<TextTrace>? trace, int tracePage, Layout.DrawContext? context)
+        double x, double y, double width, TextAlignment alignment, List<TextTrace>? trace, int tracePage, Layout.DrawContext? context, TextRenderer.ShadowCollector? collector)
     {
         var p = layout.Paragraph;
         var complex = p.Complex!;
@@ -69,7 +69,7 @@ internal static class ComplexTextRenderer
                     v1++;
                 var pieceWidth = 0.0;
                 for (var v = v0; v < v1; v++)
-                    pieceWidth += Advance(p, run, lineOrder[v], lastVisible, hyphenAt, justify);
+                    pieceWidth += run.IsTab ? layout.Tabs![lineOrder[v]].Width : Advance(p, run, lineOrder[v], lastVisible, hyphenAt, justify);
                 pieces.Add(new Piece(lineIndex, runIndex, line.Start + v0, line.Start + v1, cx, pieceWidth));
                 cx += pieceWidth;
                 v0 = v1;
@@ -93,6 +93,7 @@ internal static class ComplexTextRenderer
 
         // Pass 2: glyphs.
         List<TextRenderer.Decoration>? decorations = null;
+        ColorGlyphPainter? painter = null;
         Span<ushort> one = stackalloc ushort[1];
         Span<double> none = stackalloc double[1];
         var glyphBuffer = new ushort[64];
@@ -126,6 +127,17 @@ internal static class ComplexTextRenderer
                         (decorations ??= []).Add(new TextRenderer.Decoration(run, piece.X, piece.Width, baseline, top, line.Height));
                         continue;
                     }
+                    if (run.IsTab)
+                    {
+                        if (layout.Tabs![order[piece.First]].Leader is { Length: > 0 } leader && collector is null)
+                        {
+                            TextRenderer.DrawLeader(cs, doc, run, leader, x, piece.X, piece.Width, baseline, ref painter);
+                            (currentFont, currentSize, currentColor, currentCharSpacing) = (null, -1, null, run.LetterSpacing);
+                        }
+                        if (run.HasExtras)
+                            (decorations ??= []).Add(new TextRenderer.Decoration(run, piece.X, piece.Width, baseline, top, line.Height));
+                        continue;
+                    }
 
                     var face = run.Face;
                     var font = currentFont is not null && currentFont.Face == face ? currentFont : doc.GetFont(face);
@@ -149,6 +161,7 @@ internal static class ComplexTextRenderer
 
                     var scale = run.Scale;
                     var toThousandths = -1000.0 / run.FontSize;
+                    var colored = collector is null && face.Colors is not null;
                     var textY = baseline - run.BaselineShift;
                     var pen = piece.X;
                     var n = 0;
@@ -163,28 +176,30 @@ internal static class ComplexTextRenderer
                         var k = order[v];
                         ref readonly var glyph = ref g[k];
                         var flags = glyph.Flags;
-                        if ((flags & GlyphFlags.Newline) != 0 || ((flags & GlyphFlags.SoftHyphen) != 0 && k != hyphenAt))
+                        if ((flags & (GlyphFlags.Newline | GlyphFlags.Invisible)) != 0 || ((flags & GlyphFlags.SoftHyphen) != 0 && k != hyphenAt))
                             continue;
                         var advance = Advance(p, run, k, lastVisible, hyphenAt, justify);
-                        if (complex.Ligatures is { } ligatures && ligatures.TryGetValue(k, out var text))
-                            font.MarkUsed(glyph.Glyph, glyph.CodePoint, text);
-                        else
-                            font.MarkUsed(glyph.Glyph, glyph.CodePoint);
+                        var code = complex.Ligatures is { } ligatures && ligatures.TryGetValue(k, out var text)
+                            ? font.MarkUsed(glyph.Glyph, glyph.CodePoint, text)
+                            : font.MarkUsed(glyph.Glyph, glyph.CodePoint);
 
                         int xo = complex.XOffsets[k], yo = complex.YOffsets[k];
+                        collector?.Add(run, glyph.Glyph, pen + xo * scale + charSpacing / 2, textY - yo * scale);
+                        if (colored)
+                            ColorGlyphPainter.Add(ref painter, run, glyph.Glyph, pen + xo * scale + charSpacing / 2, textY - yo * scale);
                         if (xo != 0 || yo != 0)
                         {
                             // A displaced glyph (a mark) is placed on its own.
                             Flush(cs, glyphBuffer, adjustBuffer, ref n);
                             cs.SetTextPositionFlipped(pen + xo * scale + charSpacing / 2, textY - yo * scale);
-                            one[0] = glyph.Glyph;
+                            one[0] = code;
                             cs.ShowGlyphsAdjusted(one, none);
                         }
                         else
                         {
                             if (n == 0)
                                 cs.SetTextPositionFlipped(pen + charSpacing / 2, textY);
-                            glyphBuffer[n] = glyph.Glyph;
+                            glyphBuffer[n] = code;
                             // What the advance differs by from the font's own width (kerning, justification, word spacing).
                             adjustBuffer[n] = (advance - (face.GetAdvance(glyph.Glyph) * scale + charSpacing)) * toThousandths;
                             n++;
@@ -230,8 +245,11 @@ internal static class ComplexTextRenderer
         if (currentCharSpacing != 0)
             cs.SetCharacterSpacing(0);
         cs.EndText();
+        painter?.Paint(cs, doc);
 
-        if (decorations is not null)
+        if (collector is not null)
+            collector.Decorations = decorations ?? [];
+        else if (decorations is not null)
             TextRenderer.DrawDecorations(cs, decorations, context);
     }
 
@@ -257,7 +275,7 @@ internal static class ComplexTextRenderer
             return run.LetterSpacing;
         ref readonly var glyph = ref p.Glyphs[k];
         var flags = glyph.Flags;
-        if ((flags & GlyphFlags.Newline) != 0)
+        if ((flags & (GlyphFlags.Newline | GlyphFlags.Invisible)) != 0)
             return 0;
         if ((flags & GlyphFlags.SoftHyphen) != 0)
             return k == hyphenAt ? p.HyphenAdvance(k) : 0;

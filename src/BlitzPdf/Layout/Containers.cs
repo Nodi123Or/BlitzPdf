@@ -71,6 +71,9 @@ internal class BoxEdges
     public double BT, BR, BB, BL;
     public Color BorderColor = Color.Black;
 
+    /// <summary>The sides whose color was given on its own (bit 0 = top, then clockwise).</summary>
+    public byte ColoredSides;
+
     /// <summary>
     /// Rounded corners, gradients, shadow, border alignment: rare, so they live in <see cref="FancyBoxEdges"/>
     /// (a box per table cell stays small).
@@ -89,7 +92,7 @@ internal class BoxEdges
     public bool HasRadius => Look is { } l && (l.RTL != 0 || l.RTR != 0 || l.RBR != 0 || l.RBL != 0);
 
     /// <summary>Anything beyond plain rectangles of one color (drawn by the slower, general path).</summary>
-    public bool IsFancy => Look is { } l && (HasRadius || l.BorderAlign != BorderAlignment.Middle || l.BackgroundGradient is not null || l.BorderGradient is not null || l.Shadow is not null);
+    public bool IsFancy => Look is { } l && (HasRadius || l.BorderAlign != BorderAlignment.Middle || l.SideColors is not null || l.BackgroundGradient is not null || l.BorderGradient is not null || l.Shadow is not null);
 }
 
 /// <summary>The rarely used parts of a box's appearance (see <see cref="BoxEdges.Look"/>).</summary>
@@ -104,6 +107,7 @@ internal sealed class FancyBoxEdges : BoxEdges
         (PT, PR, PB, PL) = (plain.PT, plain.PR, plain.PB, plain.PL);
         (BT, BR, BB, BL) = (plain.BT, plain.BR, plain.BB, plain.BL);
         BorderColor = plain.BorderColor;
+        ColoredSides = plain.ColoredSides;
     }
 
     public override BoxLook Look { get; } = new();
@@ -117,6 +121,9 @@ internal sealed class BoxLook
     public LinearGradient? BackgroundGradient;
     public LinearGradient? BorderGradient;
     public BoxShadow? Shadow;
+
+    /// <summary>Border colors of the top, right, bottom and left side when they are not all the same.</summary>
+    public Color[]? SideColors;
 }
 
 /// <summary>Colors spread evenly along a line at an angle (0° = left to right, 90° = top to bottom).</summary>
@@ -319,15 +326,16 @@ internal sealed class BoxElement(Element child, BoxEdges edges, Color? backgroun
         double ix = x + e.BL * inside, iy = y + e.BT * inside;
         double iw = width - (e.BL + e.BR) * inside, ih = height - (e.BT + e.BB) * inside;
         var borderGradient = e.BorderGradient;
+        if (borderGradient is null && e.Look?.SideColors is { } sideColors)
+        {
+            DrawSides(sideColors);
+            return;
+        }
         if (borderGradient is not null)
             c.SaveState();
         else
             c.SetFillColor(e.BorderColor);
-        c.RoundedRectangle(ox, oy, ow, oh,
-            Outer(tl, e.BT, e.BL), Outer(tr, e.BT, e.BR), Outer(br, e.BB, e.BR), Outer(bl, e.BB, e.BL));
-        if (iw > 0 && ih > 0)
-            c.RoundedRectangle(ix, iy, iw, ih,
-                Inner(tl, e.BT, e.BL), Inner(tr, e.BT, e.BR), Inner(br, e.BB, e.BR), Inner(bl, e.BB, e.BL));
+        Ring();
         if (borderGradient is not null)
         {
             c.ClipEvenOdd();
@@ -337,6 +345,63 @@ internal sealed class BoxElement(Element child, BoxEdges edges, Color? backgroun
         else
         {
             c.FillEvenOdd();
+        }
+
+        void Ring()
+        {
+            c.RoundedRectangle(ox, oy, ow, oh,
+                Outer(tl, e.BT, e.BL), Outer(tr, e.BT, e.BR), Outer(br, e.BB, e.BR), Outer(bl, e.BB, e.BL));
+            if (iw > 0 && ih > 0)
+                c.RoundedRectangle(ix, iy, iw, ih,
+                    Inner(tl, e.BT, e.BL), Inner(tr, e.BT, e.BR), Inner(br, e.BB, e.BR), Inner(bl, e.BB, e.BL));
+        }
+
+        // Every side in its own color; two sides meet in the corner along the line from the outer to the inner corner.
+        void DrawSides(Color[] colors)
+        {
+            if (iw <= 0 || ih <= 0)
+                (ix, iy, iw, ih) = (ox + ow / 2, oy + oh / 2, 0, 0); // borders wider than the box
+            Span<(double X, double Y)> outer = [(ox, oy), (ox + ow, oy), (ox + ow, oy + oh), (ox, oy + oh)];
+            Span<(double X, double Y)> inner = [(ix, iy), (ix + iw, iy), (ix + iw, iy + ih), (ix, iy + ih)];
+            ReadOnlySpan<double> widths = [e.BT, e.BR, e.BB, e.BL];
+            for (var side = 0; side < 4; side++)
+            {
+                if (widths[side] <= 0)
+                    continue;
+                var next = (side + 1) % 4;
+                var (from, to) = (inner[side], inner[next]);
+                if (rounded)
+                {
+                    // The ring is thicker in a rounded corner: the dividing line goes on to the middle of the box.
+                    c.SaveState();
+                    (from, to) = (Extend(outer[side], from), Extend(outer[next], to));
+                }
+                c.MoveTo(outer[side].X, outer[side].Y);
+                c.LineTo(outer[next].X, outer[next].Y);
+                c.LineTo(to.X, to.Y);
+                c.LineTo(from.X, from.Y);
+                c.ClosePath();
+                if (rounded)
+                {
+                    c.Clip();
+                    c.SetFillColor(colors[side]);
+                    Ring();
+                    c.FillEvenOdd();
+                    c.RestoreState();
+                }
+                else
+                {
+                    c.SetFillColor(colors[side]);
+                    c.Fill();
+                }
+            }
+
+            (double X, double Y) Extend((double X, double Y) corner, (double X, double Y) through)
+            {
+                double dx = through.X - corner.X, dy = through.Y - corner.Y;
+                var longest = Math.Min(dx == 0 ? double.MaxValue : ow / 2 / Math.Abs(dx), dy == 0 ? double.MaxValue : oh / 2 / Math.Abs(dy));
+                return longest == double.MaxValue ? corner : (corner.X + dx * longest, corner.Y + dy * longest);
+            }
         }
 
         double Outer(double radius, double a, double b) => radius <= 0 ? 0 : radius + Math.Max(a, b) * outside;
@@ -682,6 +747,8 @@ internal sealed class PageBreakElement : Element
 
     public override bool IsComplete => _broken && base.IsComplete;
 
+    public override bool OnlyPageBreakLeft => _broken;
+
     public override void Reset()
     {
         _broken = false;
@@ -725,7 +792,10 @@ internal sealed class ImageElement(Images.Image image, ImageScaling scaling = Im
     public override SpacePlan Measure(PageContext page, double width, double height)
     {
         var (w, h) = Size(width, height);
-        return w <= width + Epsilon && h <= height + Epsilon ? SpacePlan.Full(w, h) : SpacePlan.Wrap;
+        if (w <= width + Epsilon && h <= height + Epsilon)
+            return SpacePlan.Full(w, h);
+        page.Diagnostics?.Because($"The image is {w:0.##} × {h:0.##} pt at this place; ImageFit.Area makes it as large as fits, and a fixed width or height also limits it.");
+        return SpacePlan.Wrap;
     }
 
     public override void Draw(DrawContext context, double x, double y, double width, double height)

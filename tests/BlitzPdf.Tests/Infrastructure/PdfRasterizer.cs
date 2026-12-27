@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Docnet.Core;
 using Docnet.Core.Models;
 
@@ -34,14 +35,79 @@ public static class PdfRasterizer
         }
     }
 
-    public static RasterPage Render(byte[] pdf, int pageIndex, double scale = Dpi100)
+    public static RasterPage Render(byte[] pdf, int pageIndex, double scale = Dpi100, bool annotations = false)
     {
         lock (Sync)
         {
             using var doc = DocLib.Instance.GetDocReader(pdf, new PageDimensions(scale));
             using var page = doc.GetPageReader(pageIndex);
-            return new RasterPage(page.GetPageWidth(), page.GetPageHeight(), page.GetImage());
+            return new RasterPage(page.GetPageWidth(), page.GetPageHeight(), annotations ? WithAnnotations(pdf, pageIndex, scale) : page.GetImage());
         }
+    }
+
+    /// <summary>
+    /// Like Docnet's drawing with annotations and form fields. PDFium needs a structure for them, and Docnet leaves a part
+    /// of it unset: closing a document with a form then ends the process at random. Here it is cleared, and large enough.
+    /// </summary>
+    private static byte[] WithAnnotations(byte[] pdf, int pageIndex, double scale)
+    {
+        var data = GCHandle.Alloc(pdf, GCHandleType.Pinned);
+        var document = Pdfium.FPDF_LoadMemDocument(data.AddrOfPinnedObject(), pdf.Length, null);
+        var page = document == 0 ? 0 : Pdfium.FPDF_LoadPage(document, pageIndex);
+        nint bitmap = 0, form = 0;
+        var callbacks = Marshal.AllocHGlobal(4096);
+        try
+        {
+            Assert.True(page != 0, "PDFium cannot open the page.");
+            var (width, height) = ((int)(Pdfium.FPDF_GetPageWidth(page) * scale), (int)(Pdfium.FPDF_GetPageHeight(page) * scale));
+            bitmap = Pdfium.FPDFBitmap_Create(width, height, 1);
+            var pixels = new byte[Pdfium.FPDFBitmap_GetStride(bitmap) * height];
+            Marshal.Copy(pixels, 0, Pdfium.FPDFBitmap_GetBuffer(bitmap), pixels.Length);
+            Pdfium.FPDF_RenderPageBitmapWithMatrix(bitmap, page, [(float)scale, 0, 0, (float)scale, 0, 0], [0, 0, width, height], 1);
+            Marshal.Copy(new byte[4096], 0, callbacks, 4096);
+            for (var version = 1; version <= 2 && form == 0; version++)
+            {
+                Marshal.WriteInt32(callbacks, version);
+                form = Pdfium.FPDFDOC_InitFormFillEnvironment(document, callbacks);
+            }
+            Assert.True(form != 0, "PDFium cannot draw form fields.");
+            Pdfium.FPDF_FFLDraw(form, bitmap, page, 0, 0, width, height, 0, 1);
+            Marshal.Copy(Pdfium.FPDFBitmap_GetBuffer(bitmap), pixels, 0, pixels.Length);
+            return pixels;
+        }
+        finally
+        {
+            if (bitmap != 0)
+                Pdfium.FPDFBitmap_Destroy(bitmap);
+            if (page != 0)
+                Pdfium.FPDF_ClosePage(page);
+            if (form != 0)
+                Pdfium.FPDFDOC_ExitFormFillEnvironment(form);
+            if (document != 0)
+                Pdfium.FPDF_CloseDocument(document);
+            Marshal.FreeHGlobal(callbacks);
+            data.Free();
+        }
+    }
+
+    private static class Pdfium
+    {
+        private const string Library = "pdfium";
+
+        [DllImport(Library)] public static extern nint FPDF_LoadMemDocument(nint data, int size, [MarshalAs(UnmanagedType.LPStr)] string? password);
+        [DllImport(Library)] public static extern void FPDF_CloseDocument(nint document);
+        [DllImport(Library)] public static extern nint FPDF_LoadPage(nint document, int index);
+        [DllImport(Library)] public static extern void FPDF_ClosePage(nint page);
+        [DllImport(Library)] public static extern double FPDF_GetPageWidth(nint page);
+        [DllImport(Library)] public static extern double FPDF_GetPageHeight(nint page);
+        [DllImport(Library)] public static extern nint FPDFBitmap_Create(int width, int height, int alpha);
+        [DllImport(Library)] public static extern void FPDFBitmap_Destroy(nint bitmap);
+        [DllImport(Library)] public static extern nint FPDFBitmap_GetBuffer(nint bitmap);
+        [DllImport(Library)] public static extern int FPDFBitmap_GetStride(nint bitmap);
+        [DllImport(Library)] public static extern nint FPDFDOC_InitFormFillEnvironment(nint document, nint callbacks);
+        [DllImport(Library)] public static extern void FPDFDOC_ExitFormFillEnvironment(nint form);
+        [DllImport(Library)] public static extern void FPDF_FFLDraw(nint form, nint bitmap, nint page, int x, int y, int width, int height, int rotate, int flags);
+        [DllImport(Library)] public static extern void FPDF_RenderPageBitmapWithMatrix(nint bitmap, nint page, float[] matrix, float[] clipping, int flags);
     }
 }
 

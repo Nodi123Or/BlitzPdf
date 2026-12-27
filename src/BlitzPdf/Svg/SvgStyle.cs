@@ -48,6 +48,9 @@ internal sealed record SvgStyle
     public bool LineThrough { get; init; }
     public bool Visible { get; init; } = true;
     public bool ClipEvenOdd { get; init; }
+    public string? MarkerStart { get; init; }
+    public string? MarkerMid { get; init; }
+    public string? MarkerEnd { get; init; }
 
     // Not inherited (reset for every element).
     public double Opacity { get; init; } = 1;
@@ -131,6 +134,14 @@ internal sealed record SvgStyle
                 case "clip-path":
                     return this with { ClipPath = SvgValues.UrlId(value) };
                 case "clip-rule": return this with { ClipEvenOdd = value.Equals("evenodd", StringComparison.OrdinalIgnoreCase) };
+                case "marker":
+                {
+                    var marker = SvgValues.UrlId(value);
+                    return this with { MarkerStart = marker, MarkerMid = marker, MarkerEnd = marker };
+                }
+                case "marker-start": return this with { MarkerStart = SvgValues.UrlId(value) };
+                case "marker-mid": return this with { MarkerMid = SvgValues.UrlId(value) };
+                case "marker-end": return this with { MarkerEnd = SvgValues.UrlId(value) };
                 case "stop-color":
                     return SvgValues.Color(value) is { } stop ? this with { StopColor = stop.Color, StopOpacity = StopOpacity * stop.Alpha } : this;
                 case "stop-opacity": return this with { StopOpacity = SvgValues.Opacity(value) };
@@ -166,6 +177,7 @@ internal sealed record SvgStyle
         "stroke-miterlimit", "stroke-dasharray", "stroke-dashoffset", "color", "font-family", "font-size", "font-weight",
         "font-style", "text-anchor", "dominant-baseline", "alignment-baseline", "letter-spacing", "text-decoration",
         "visibility", "display", "opacity", "clip-path", "clip-rule", "stop-color", "stop-opacity", "overflow",
+        "marker-start", "marker-mid", "marker-end",
     ];
 }
 

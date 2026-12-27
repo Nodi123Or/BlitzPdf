@@ -80,7 +80,7 @@ internal static class DocumentRenderer
             var unchanged = 0; // pages in a row that said something fits but drew nothing new
             var first = true;
             pageContext.Scope = section.Scope;
-            while (first || !section.Content.IsComplete)
+            while (first || !section.Content.IsComplete && !section.Content.OnlyPageBreakLeft)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 first = false;

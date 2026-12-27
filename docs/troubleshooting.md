@@ -74,12 +74,13 @@ row with an empty relative item; see [Alignment](layout.md#alignment).
 
 **The cells of a table are shifted.** A cell was left out. Use `Cell().Empty()`.
 
-**`Bold()` has no effect.** The bold file of your own font is not registered.
+**`Bold()` has no effect.** The bold file of your own font is not registered. A
+[variable font](text-and-fonts.md#variable-fonts) needs only one file.
 
-**Characters appear as empty boxes.** The font does not have them; see
+**Characters appear as empty boxes.** The font does not have them (`document.MissingCharacters` lists them); see
 [fallback fonts](text-and-fonts.md#characters-that-a-font-does-not-have).
 
-**An empty page at the end.** The last item is a `PageBreak()`, or an empty box with a large height.
+**An empty page at the end.** The last item is an empty box with a large height, or there are two `PageBreak()` items.
 
 **The PDF is different every time.** `CreationDate` is the current time. Leave it out or use a fixed value.
 
@@ -95,7 +96,7 @@ BlitzPdf does not
 - convert HTML,
 - change the content of existing pages, or extract text from them
   ([what it does with existing files](operations.md)),
-- sign documents or create form fields,
+- create form fields (it [fills in](operations.md#forms) those of an existing file),
 - hyphenate words (a [soft hyphen](text-and-fonts.md#line-breaks) in the text works),
 - shape every script: see [Right-to-left and complex scripts](text-and-fonts.md#right-to-left-and-complex-scripts),
 - read GIF or TIFF images,

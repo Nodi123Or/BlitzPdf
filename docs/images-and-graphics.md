@@ -42,6 +42,9 @@ document.AddPage(PageSize.A5.Landscape(), 30, page => page.Content.Column(column
 | WebP | Lossy and lossless, with transparency. Of an animation, the first frame is used. |
 | BMP | Windows bitmaps. |
 
+A colour profile (ICC) in a JPEG, PNG or WebP file goes into the PDF too, so photos in Adobe RGB or Display P3 keep their
+colours. Profiles that say sRGB are left out, because readers assume it. `ToImages()` does not use profiles.
+
 WebP and BMP pictures are decoded and stored without loss. Other formats, such as GIF and TIFF, must be converted
 first. `image.Format`, `image.Width` and `image.Height` tell what was loaded.
 
@@ -155,8 +158,9 @@ to use charts from another charting library: let it export SVG.
 
 | | |
 |---|---|
-| Supported | Shapes and paths, groups, `use`, `symbol`, transforms, linear and radial gradients, clip paths, text, embedded PNG and JPEG, `style` attributes and simple style sheets. |
-| Ignored | Filters, masks, patterns, markers, animations, scripts, `foreignObject`, and everything that would have to be loaded from the network. |
+| Supported | Shapes and paths, groups, `use`, `symbol`, transforms, linear and radial gradients, patterns, markers, clip paths, text, embedded PNG and JPEG, `style` attributes and simple style sheets. |
+| Simplified | Strokes and text cannot be filled with a gradient or a pattern. They get one color: the average of the gradient, or the first one of the pattern. |
+| Ignored | Filters, masks, animations, scripts, `foreignObject`, and everything that would have to be loaded from the network. |
 
 Text in an SVG uses the [registered fonts](text-and-fonts.md#your-own-fonts). An unknown font family is replaced by the
 font of the surrounding text.

@@ -18,7 +18,7 @@ namespace BlitzPdf;
 /// <see cref="WriteTo"/>; those can be called more than once. An encrypted file keeps its encryption unless
 /// <see cref="Encrypt"/> or <see cref="Decrypt"/> is called. An instance is not thread-safe.
 /// </summary>
-public sealed class PdfOperation
+public sealed partial class PdfOperation
 {
     private readonly PdfReader _primary;
     private readonly List<PdfReader> _sources = [];
@@ -29,8 +29,15 @@ public sealed class PdfOperation
     private bool _linearize;
     private bool _objectStreams = true;
 
-    private PdfOperation(PdfReader primary)
+    /// <summary>The file as it was loaded, and its password.</summary>
+    private readonly byte[] _original;
+    private readonly string? _password;
+
+    private PdfOperation(byte[] file, string? password = null)
     {
+        _original = file;
+        _password = password;
+        var primary = new PdfReader(file, password);
         _primary = primary;
         _sources.Add(primary);
         _pages = [.. primary.Pages];
@@ -46,7 +53,7 @@ public sealed class PdfOperation
     public static PdfOperation LoadFile(string path, string? password = null)
     {
         ArgumentNullException.ThrowIfNull(path);
-        return Guarded(() => new PdfOperation(Open(File.ReadAllBytes(path), password)));
+        return Guarded(() => new PdfOperation(File.ReadAllBytes(path), password));
     }
 
     /// <summary>Loads a PDF from memory. The array must not be changed while the operation is in use.</summary>
@@ -55,7 +62,7 @@ public sealed class PdfOperation
     public static PdfOperation Load(byte[] pdf, string? password = null)
     {
         ArgumentNullException.ThrowIfNull(pdf);
-        return Guarded(() => new PdfOperation(Open(pdf, password)));
+        return Guarded(() => new PdfOperation(pdf, password));
     }
 
     /// <summary>Loads a PDF from a stream (read to its end; the stream is left open).</summary>
@@ -64,21 +71,21 @@ public sealed class PdfOperation
     public static PdfOperation Load(Stream pdf, string? password = null)
     {
         ArgumentNullException.ThrowIfNull(pdf);
-        return Guarded(() => new PdfOperation(Open(ReadAll(pdf), password)));
+        return Guarded(() => new PdfOperation(ReadAll(pdf), password));
     }
 
     /// <summary>Renders a document and loads the result, so every operation also works on a new document.</summary>
     public static PdfOperation Load(PdfDocument document)
     {
         ArgumentNullException.ThrowIfNull(document);
-        return new PdfOperation(new PdfReader(document.ToArray(), null));
+        return new PdfOperation(document.ToArray());
     }
 
     /// <summary>
     /// Objects are parsed when they are first used, so damage in a file can show up in any step: errors of the
     /// parsing code (an index outside the data, an unexpected object type) are reported as <see cref="PdfOperationException"/>.
     /// </summary>
-    private static T Guarded<T>(Func<T> action)
+    internal static T Guarded<T>(Func<T> action)
     {
         try
         {
@@ -91,8 +98,6 @@ public sealed class PdfOperation
             throw new PdfOperationException("The PDF is damaged and cannot be processed: " + e.Message, e);
         }
     }
-
-    private static PdfReader Open(byte[] pdf, string? password) => Guarded(() => new PdfReader(pdf, password));
 
     private static byte[] ReadAll(Stream stream)
     {
@@ -132,7 +137,7 @@ public sealed class PdfOperation
             pages.Add(used.Add(page) ? page : ClonePage(page));
         }
         _pages = pages;
-        return this;
+        return Changed();
     }
 
     /// <summary>A page that occurs a second time needs its own page object.</summary>
@@ -143,7 +148,10 @@ public sealed class PdfOperation
         return new PdfIndirect(dict) { IsPageNode = true };
     }
 
-    /// <summary>Appends pages of another PDF file.</summary>
+    /// <summary>
+    /// Appends pages of another PDF file. Its links keep working, its form fields join the form of the result, and the
+    /// bookmarks that lead to the appended pages are added after the ones that are there.
+    /// </summary>
     /// <param name="path">The file to append.</param>
     /// <param name="pageSelector">The pages to append, in the notation of <see cref="TakePages"/>; null = all.</param>
     /// <param name="password">The password of the file, when it is encrypted.</param>
@@ -188,7 +196,8 @@ public sealed class PdfOperation
         _sources.Add(source);
         ImportPageContext(source, added);
         _pages.AddRange(added);
-        return this;
+        OutlineMerger.Append(_primary.Catalog, source.Catalog, sourcePages, indexes, added);
+        return Changed();
     });
 
     /// <summary>
@@ -217,7 +226,7 @@ public sealed class PdfOperation
                             if (destinations.Explicit(annot.GetRaw("Dest")) is { } target)
                                 annot.Set("Dest", target);
                             else
-                                annot.Remove("Dest");
+                                KeepOpen(annot, annot.Get("Dest"));
                         }
                         else if (annot.GetDict("A") is { } action && action.GetName("S") == "GoTo" && action.Get("D") is PdfName or PdfStr)
                         {
@@ -225,6 +234,8 @@ public sealed class PdfOperation
                             annot.Remove("A");
                             if (destinations.Explicit(action.GetRaw("D")) is { } target)
                                 annot.Set("Dest", target);
+                            else
+                                KeepOpen(annot, action.Get("D"));
                         }
                         break;
                     case "Widget" when raw is PdfIndirect widget:
@@ -332,7 +343,7 @@ public sealed class PdfOperation
                 break;
             _stamper.Apply(_pages[targets[i]], sourcePages[sourceIndex], under);
         }
-        return this;
+        return Changed();
     });
 
     // ---------------------------------------------------------------- security
@@ -348,7 +359,7 @@ public sealed class PdfOperation
             throw new ArgumentOutOfRangeException(nameof(options), options.Algorithm, "Unknown encryption algorithm.");
         _encrypt = options;
         _decrypt = false;
-        return this;
+        return Changed();
     }
 
     /// <summary>
@@ -359,7 +370,7 @@ public sealed class PdfOperation
     {
         _encrypt = null;
         _decrypt = true;
-        return this;
+        return Changed();
     }
 
     /// <summary>
@@ -385,7 +396,7 @@ public sealed class PdfOperation
             Attachments.Add(_primary.Catalog, options, data);
             return 0;
         });
-        return this;
+        return Changed();
     }
 
     /// <summary>
@@ -398,13 +409,13 @@ public sealed class PdfOperation
     public PdfOperation ExtendMetadata(string xmpRdfFragment)
     {
         ArgumentNullException.ThrowIfNull(xmpRdfFragment);
-        XmpMetadata.Validate(xmpRdfFragment);
+        Operations.XmpMetadata.Validate(xmpRdfFragment);
         Guarded(() =>
         {
-            XmpMetadata.Extend(_primary.Catalog, _primary.Trailer.GetDict("Info"), xmpRdfFragment);
+            Operations.XmpMetadata.Extend(_primary.Catalog, _primary.Trailer.GetDict("Info"), xmpRdfFragment);
             return 0;
         });
-        return this;
+        return Changed();
     }
 
     // ---------------------------------------------------------------- output
@@ -417,7 +428,7 @@ public sealed class PdfOperation
     public PdfOperation Linearize(bool linearize = true)
     {
         _linearize = linearize;
-        return this;
+        return Changed();
     }
 
     /// <summary>
@@ -428,7 +439,7 @@ public sealed class PdfOperation
     public PdfOperation UseObjectStreams(bool objectStreams)
     {
         _objectStreams = objectStreams;
-        return this;
+        return Changed();
     }
 
     /// <summary>
@@ -461,11 +472,20 @@ public sealed class PdfOperation
         Write(output, cancellationToken);
     }
 
-    private void Write(Stream output, CancellationToken cancellationToken) => Guarded(() =>
+    private void Write(Stream output, CancellationToken cancellationToken)
+    {
+        if (_signatures.Count == 0)
+            WriteFile(output, cancellationToken);
+        else
+            WriteSigned(output, cancellationToken);
+    }
+
+    private void WriteFile(Stream output, CancellationToken cancellationToken) => Guarded(() =>
     {
         if (_pages.Count == 0)
             throw new PdfOperationException("The result has no pages; a PDF needs at least one.");
         var catalog = _primary.Catalog;
+        _appearances.Draw();
 
         // The pages of the result, in a new flat page tree.
         var removed = false;

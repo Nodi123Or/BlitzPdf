@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using BlitzPdf.Fonts;
+using BlitzPdf.Layout;
 using BlitzPdf.Pdf;
 using BlitzPdf.Text;
 
@@ -21,12 +22,21 @@ internal sealed class SvgRenderer(PdfDocumentWriter document, FontLibrary fonts,
         foreach (var node in drawing.Nodes)
             Node(cs, node);
         cs.RestoreState();
+        _matrix = Matrix.Identity;
     }
 
-    private static void Transform(ContentStream cs, Matrix m) => cs.Transform(m.A, m.B, m.C, m.D, m.E, m.F);
+    /// <summary>From the current coordinates to those the stream started with: a pattern is placed in the latter.</summary>
+    private Matrix _matrix = Matrix.Identity;
+
+    private void Transform(ContentStream cs, Matrix m)
+    {
+        cs.Transform(m.A, m.B, m.C, m.D, m.E, m.F);
+        _matrix = _matrix.Then(m);
+    }
 
     private void Node(ContentStream cs, SvgNode node)
     {
+        var outer = _matrix;
         var state = !node.Transform.IsIdentity || node.Clip is not null;
         if (state)
         {
@@ -36,6 +46,7 @@ internal sealed class SvgRenderer(PdfDocumentWriter document, FontLibrary fonts,
             if (node.Clip is { } clip && !ApplyClip(cs, clip, node))
             {
                 cs.RestoreState();
+                _matrix = outer;
                 return; // an empty clip hides everything
             }
         }
@@ -57,6 +68,7 @@ internal sealed class SvgRenderer(PdfDocumentWriter document, FontLibrary fonts,
         }
         if (state)
             cs.RestoreState();
+        _matrix = outer;
     }
 
     private static bool ApplyClip(ContentStream cs, SvgClip clip, SvgNode node)
@@ -83,7 +95,7 @@ internal sealed class SvgRenderer(PdfDocumentWriter document, FontLibrary fonts,
         return true;
     }
 
-    private static void WritePath(ContentStream cs, SvgPath path)
+    internal static void WritePath(ContentStream cs, SvgPath path)
     {
         var coords = path.Coords;
         var c = 0;
@@ -119,6 +131,11 @@ internal sealed class SvgRenderer(PdfDocumentWriter document, FontLibrary fonts,
         if (fill is SvgFill.Gradient gradient)
         {
             Gradient(cs, shape, gradient.Value);
+            fill = null;
+        }
+        else if (fill is SvgFill.Pattern pattern)
+        {
+            Pattern(cs, shape, pattern.Value);
             fill = null;
         }
         if (fill is null && stroke is null)
@@ -166,13 +183,49 @@ internal sealed class SvgRenderer(PdfDocumentWriter document, FontLibrary fonts,
         cs.RestoreState();
     }
 
-    /// <summary>Strokes and text cannot use a shading directly: they get the gradient's average color.</summary>
+    /// <summary>Strokes and text cannot use a shading directly: they get the gradient's average color (a pattern: its first).</summary>
     private static Color SolidColor(SvgFill fill) => fill switch
     {
         SvgFill.Solid s => s.Color,
         SvgFill.Gradient g => g.Value.AverageColor,
+        SvgFill.Pattern p => p.Value.Color,
         _ => Color.Black,
     };
+
+    /// <summary>Fills the shape with a tiling pattern (ISO 32000-1, 8.7.3).</summary>
+    private void Pattern(ContentStream cs, SvgShape shape, SvgPattern pattern)
+    {
+        var bounds = shape.Path.Bounds();
+        var (x, y, w, h) = pattern.Tile;
+        if (!pattern.UserSpace)
+            (x, y, w, h) = (bounds.X + x * bounds.Width, bounds.Y + y * bounds.Height, w * bounds.Width, h * bounds.Height);
+        var place = _matrix.Then(pattern.Transform).Then(Matrix.Translate(x, y));
+        if (!(w > 0 && h > 0) || Math.Abs(place.A * place.D - place.B * place.C) < 1e-12)
+            return;
+
+        // From the content's units to the tile, whose corner is (0, 0).
+        var content = pattern.ViewBox is { } box ? SvgValues.ViewBox(box, w, h, pattern.PreserveAspectRatio)
+            : pattern.ContentInBounds ? Matrix.Scale(bounds.Width, bounds.Height)
+            : Matrix.Identity;
+        var name = document.GetPattern((pattern, content, w, h), w, h, new Affine(place.A, place.B, place.C, place.D, place.E, place.F), tile =>
+        {
+            var outer = _matrix;
+            _matrix = Matrix.Identity;
+            if (!content.IsIdentity)
+                Transform(tile, content);
+            foreach (var node in pattern.Nodes)
+                Node(tile, node);
+            _matrix = outer;
+        });
+        cs.SaveState();
+        cs.SetFillPattern(name);
+        WritePath(cs, shape.Path);
+        if (shape.EvenOdd)
+            cs.FillEvenOdd();
+        else
+            cs.Fill();
+        cs.RestoreState();
+    }
 
     /// <summary>Fills the shape with a gradient: the path becomes the clip, and the shading is painted in gradient space.</summary>
     private void Gradient(ContentStream cs, SvgShape shape, SvgGradient gradient)
@@ -252,12 +305,12 @@ internal sealed class SvgRenderer(PdfDocumentWriter document, FontLibrary fonts,
             var dx = fx - g.X2;
             var dy = fy - g.Y2;
             var distance = Math.Sqrt(dx * dx + dy * dy);
-            if (distance > g.R * 0.999 && distance > 0)
+            if (!g.TwoCircles && distance > g.R * 0.999 && distance > 0)
             {
                 fx = g.X2 + dx / distance * g.R * 0.999;
                 fy = g.Y2 + dy / distance * g.R * 0.999;
             }
-            return $"<</ShadingType 3/ColorSpace/DeviceRGB/Coords[{N(fx)} {N(fy)} 0 {N(g.X2)} {N(g.Y2)} {N(g.R)}]/Function {function}/Extend[true true]>>";
+            return $"<</ShadingType 3/ColorSpace/DeviceRGB/Coords[{N(fx)} {N(fy)} {N(g.R0)} {N(g.X2)} {N(g.Y2)} {N(g.R)}]/Function {function}/Extend[true true]>>";
         }
         return $"<</ShadingType 2/ColorSpace/DeviceRGB/Coords[{N(g.X1)} {N(g.Y1)} {N(g.X2)} {N(g.Y2)}]/Function {function}/Extend[true true]>>";
     }

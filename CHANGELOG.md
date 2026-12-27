@@ -36,9 +36,20 @@
   `Relative` item of a row, that gets almost no width because the others take it all.
 - **Merged documents keep their own sections.** When several documents of `PdfDocument.Merge` use the same section name,
   a link and a section page number lead to the section of their own document. Before, they led to the first one.
+- **A `PageBreak()` at the very end adds no empty page.** Two of them still do.
+- **`Text(null)` is empty text**, also for `Span`, `Line`, links and the simple table rows. Before, it was an
+  `ArgumentNullException`.
+- **Merged PDF files keep their bookmarks.** `PdfOperation.MergeFile` adds those of the appended pages after the existing
+  ones. Before, they were lost.
+- **Chinese and Japanese text breaks at the right places**, so its lines can be different: never before `，` or `」`, never
+  after `（`, and Latin words inside it stay whole.
+- **Invisible characters** (zero width space, joiners without a glyph, control characters) are not drawn and not part of
+  copied text. Before, some of them were empty boxes.
 
 ### Fixes
 
+- Text in a font with one glyph for two letters, such as a font of capitals, is copied with the right letters. Before, `Aa`
+  could become `AA`.
 - `EnsureSpace` inside a table could add pages forever when its content used less than the requested space.
   In addition, a layout that adds pages without showing anything new now ends with a `LayoutException`.
 - Long text without spaces (Base64, logs) no longer takes quadratic time.
@@ -55,6 +66,26 @@
   error left a damaged file in its place, and a cancellation deleted it.
 - `PdfOperation.Save` keeps symbolic links and, on Linux and macOS, the permissions of the file that it replaces.
 - An Excel cell with very many pieces of formatted text no longer takes quadratic time.
+
+### Fonts and images
+
+- Variable fonts: every weight between the lowest and the highest one, italic from the slant axis, and `FontFace.Axes` and
+  `WithVariation` for the others. Before, `Bold()` had no effect with such a font.
+- `PdfDocument.MissingCharacters` lists the characters that no font had.
+- Colour profiles (ICC) of JPEG, PNG and WebP images are kept.
+- The error for an image that is higher than the page proposes `ImageFit.Area`.
+
+- Emoji in color, from TrueType fonts with `COLR` tables. Skin tones, families, flags and keycaps are one picture, and a line
+  can break between two emoji. Before, they were black and white and in separate parts.
+- SVG patterns (`<pattern>`) and markers (`<marker>`).
+
+### Forms, signatures and navigation in existing files
+
+- `PdfOperation.FormFields`, `FillForm`, `SetField` and `FlattenForm`: read and fill in forms, and make them part of the page.
+- `PdfOperation.Sign`: digital signatures (PAdES) with RSA or ECDSA, a visible appearance, time stamps, and keys in other
+  places. Earlier signatures of the file stay valid when it is only signed.
+- `PdfOperation.Bookmarks`, `AddBookmark` and `RemoveBookmarks`; `XmpMetadata` reads the XMP packet.
+- `SectionLink` can lead to a page of a file that is merged later: `PdfOperation.AddSection(name, page)`.
 
 ### Safety and control
 
@@ -73,6 +104,8 @@
 - `ShowEntire`, `EnsureSpace`, `ShowOnce`, `SkipOnce`, `Repeat`, `StopPaging` and `ShowIf`.
 - `Section` and `SectionLink`, `CapturePosition`, `Dynamic` components, `Lazy` and `LazyWithCache`.
 - Dashed lines and lines with a gradient.
+- A border color for each side: `BorderLeft(4, color)`. **Before, the last color was for all sides.**
+- `table.SplitColumns(1)`: a table that is wider than the page continues below itself, with its first column repeated.
 - `Apply` and `ApplyIf`, `DebugArea`, `DebugPointer`, `Placeholder` and the sample data of `Placeholders`.
 - `ContentFromRightToLeft` for rows, tables and inlined elements that run from right to left.
 - Layout errors name the element that does not fit and the space that it was offered.
@@ -82,6 +115,7 @@
 - Right-to-left and mixed text, and shaping of Arabic, Hebrew and Indic scripts.
 - OpenType layout: ligatures and other features with `EnableFontFeature` and `DisableFontFeature`.
 - Overline, the color, thickness and style of decorations, superscript and subscript, a background behind text.
+- Tab stops with alignment and leader characters (`WithTabStops`), a hanging indent, and a text shadow (`WithShadow`).
 - Word spacing, paragraph spacing, first-line indent, `ClampLines` with an ellipsis, `WithBreakAnywhere`, soft hyphens.
 - Hyperlinks, links to sections and elements inside a text.
 - Fallback families for one style: `WithFont("Roboto", "Noto Sans")`.
@@ -122,7 +156,7 @@
 ### Standards and accessibility
 
 - Tagged PDF with `Tagged` and the `Semantic…` methods of a box (headings, paragraphs, lists, tables, figures, links,
-  artifacts), and an outline that is built from the headings.
+  artifacts), and an outline that is built from the headings, with levels up to 20.
 - `PdfUA = PdfUAConformance.PdfUA1` and `PdfA` with PDF/A-2b, 2u, 2a, 3b, 3u and 3a.
 - `AddAttachment`, `ExtendMetadata` and `AddFacturX` for Factur-X / ZUGFeRD invoices.
 - In templates: `conformance`, `tagged`, `semantic`, `alt`, `lang`, `artifact`, `header-scope` and `<attachment>`.

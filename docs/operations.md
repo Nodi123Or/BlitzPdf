@@ -1,14 +1,17 @@
 # Existing PDF files
 
 `PdfOperation` works on PDF files that already exist, whoever made them: it selects and reorders pages, merges files,
-draws the pages of one file over or under those of another, encrypts and decrypts, attaches files, extends the
-metadata and writes files for fast web view. Like the rest of BlitzPdf it is managed code without other packages.
+draws the pages of one file over or under those of another, fills in forms, signs, encrypts and decrypts, attaches
+files, adds bookmarks, extends the metadata and writes files for fast web view. Like the rest of BlitzPdf it is managed code without other packages.
 
 - [How it works](#how-it-works)
 - [Loading](#loading)
 - [Selecting pages](#selecting-pages)
 - [Merging files](#merging-files)
 - [Overlay and underlay](#overlay-and-underlay)
+- [Bookmarks and links](#bookmarks-and-links)
+- [Forms](#forms)
+- [Digital signatures](#digital-signatures)
 - [Encryption](#encryption)
 - [Attachments](#attachments)
 - [XMP metadata](#xmp-metadata)
@@ -55,7 +58,8 @@ static PdfDocument Sample(string title, int pages)
 
 - Every step returns the same object, so the steps can be chained.
 - Nothing is written before `Save`, `ToArray` or `WriteTo`. These can be called more than once.
-- Text, fonts, images, links and form fields of the pages are kept as they are. Nothing is drawn again.
+- Text, fonts, images, links and form fields of the pages are kept as they are. Nothing is drawn again, except the
+  form fields that you fill in.
 - An object is not thread-safe. Use one for each thread.
 
 ## Loading
@@ -125,8 +129,8 @@ PdfOperation.LoadFile("cover.pdf")
 ```
 
 Links inside the appended pages keep working, and their form fields are added to the form of the result. The
-metadata, the bookmarks and the settings of the result are those of the file that was loaded first; **bookmarks of
-appended files are not taken over**.
+bookmarks of the appended pages follow those of the pages before them. The metadata and the settings of the result are
+those of the file that was loaded first.
 
 To merge documents that you create with BlitzPdf, [`PdfDocument.Merge`](pages.md#merging-documents) is faster and
 can number the pages through.
@@ -181,6 +185,114 @@ that:
 | A stamp on the last page only | `TargetPages = "z"`, `SourcePages = "1"` |
 
 Both methods take a path or a byte array.
+
+## Bookmarks and links
+
+`Bookmarks` lists the outline of the file. `AddBookmark` adds an entry after the existing ones, `RemoveBookmarks`
+removes all of them:
+
+<!-- snippet kind=none -->
+```csharp
+PdfOperation.LoadFile("report.pdf")
+    .MergeFile("terms.pdf")
+    .AddBookmark("Terms", page: 12)
+    .AddBookmark("Payment", page: 13, level: 1)      // below "Terms"
+    .Save("report-with-terms.pdf");
+```
+
+A new document can link to a page of a file that is merged later. `SectionLink("terms")` leads to a name that the
+document does not have, and `AddSection` says where it is:
+
+<!-- snippet kind=program -->
+```csharp
+using BlitzPdf;
+
+var letter = new PdfDocument();
+letter.AddPage(page => page.Content.SectionLink("terms").Text("Our terms are attached."));
+
+var terms = new PdfDocument();
+terms.AddPage(page => page.Content.Text("Terms of delivery"));
+
+byte[] both = PdfOperation.Load(letter)
+    .Merge(terms)
+    .AddSection("terms", page: 2)
+    .ToArray();
+
+var document = letter;
+```
+
+`top` is the distance from the top of the page in points, for both methods.
+
+## Forms
+
+`FormFields` lists the fields of a form (AcroForm), and `FillForm` fills them in:
+
+<!-- snippet kind=none -->
+```csharp
+var form = PdfOperation.LoadFile("application.pdf");
+foreach (var field in form.FormFields)
+    Console.WriteLine($"{field.Name} ({field.Kind}), page {field.Page}: {string.Join(", ", field.Options)}");
+
+form.FillForm(new Dictionary<string, string?>
+    {
+        ["person.name"] = "Ana Kovač",
+        ["country"] = "BA",               // an option of a list, by its value or its label
+        ["newsletter"] = "true",          // a check box; "false" or null clears it
+    })
+    .FlattenForm()                        // optional: the fields become part of the page
+    .Save("application-filled.pdf");
+```
+
+| | |
+|---|---|
+| `FormFields` | `Name`, `Kind`, `Value` and `Values`, `Options`, `Description`, `Page`, `MaxLength`, `IsMultiline`, `IsReadOnly`, `IsRequired`. |
+| `FillForm(values, options)` | Fills in several fields. A name that the form does not have is an error, unless `IgnoreUnknownFields` is set. |
+| `SetField(name, values)` | One field; several values for a list with several selections. |
+| `FlattenForm()` | Draws all fields on their pages and removes the form. The result cannot be changed in a viewer any more. |
+
+The values are drawn with a font of BlitzPdf, so every viewer and printer shows the same. Choose another one with
+`FormFillOptions.FontFamily`. Forms made with XFA (some old forms of authorities) are filled through their normal
+fields; a form that has only XFA has no fields here. Scripts of a form are not run.
+
+## Digital signatures
+
+`Sign` adds a digital signature (PAdES). Viewers then show who signed the document, and that it was not changed:
+
+<!-- snippet kind=none -->
+```csharp
+var certificate = X509CertificateLoader.LoadPkcs12FromFile("signer.pfx", password);      // .NET 9 and later
+
+PdfOperation.LoadFile("contract.pdf")
+    .Sign(new PdfSignatureOptions
+    {
+        Certificate = certificate,
+        Reason = "Approved",
+        TimestampServer = new Uri("http://timestamp.example.com"),
+        Place = new PdfSignaturePlace(Page: 1, X: 350, Y: 700, Width: 180, Height: 60),
+    })
+    .Save("contract-signed.pdf");
+```
+
+| `PdfSignatureOptions` | |
+|---|---|
+| `Certificate` | The certificate of the signer with its private key, RSA or ECDSA. |
+| `AdditionalCertificates` | The certificates between the signer's and the root. |
+| `SignData` | Signs with a key in another place, such as a smart card or a cloud service. It gets the data and the hash algorithm. |
+| `TimestampServer`, `TimestampRequest` | A time stamp server (RFC 3161), or a function that asks one. The server gets a hash, not the document. |
+| `Reason`, `Location`, `ContactInfo`, `Name`, `SigningTime` | Shown by the viewer. |
+| `Place`, `Appearance` | Where the signature is drawn, in points from the top left corner of the page, and what is drawn there. Without a place, only the list of the viewer shows it. |
+| `FieldName` | An empty signature field of the form to use, or the name of the new field. |
+| `HashAlgorithm` | SHA-256, SHA-384 or SHA-512. |
+
+- The signature is made when the file is written, after all other steps. Several `Sign` steps give several signatures.
+- **A file that is only signed is extended, not written anew**, so the signatures that it has already stay valid.
+  Together with other steps this is not possible: that is a `PdfOperationException` when the file is signed already.
+- A signed PDF/A or PDF/UA document still conforms. The exception is a second *visible* signature in a PDF/UA document: it
+  is not added to the structure for screen readers, because that change would make the first signature invalid.
+- Whether a viewer *trusts* the signature depends on the certificate. One that you made yourself is shown as unknown.
+- The signature has the PAdES level B-B, and B-T with a time stamp. Certificate revocation data (B-LT) is not added.
+- To find the place in your own document, use
+  [`CapturePosition`](advanced-layout.md#where-content-was-drawn).
 
 ## Encryption
 
@@ -271,7 +383,7 @@ An attachment needs a `Key` or a `FileName`.
 
 ## XMP metadata
 
-`ExtendMetadata` adds your own `rdf:Description` elements to the XMP metadata of the document. A document without XMP
+The property `XmpMetadata` is the XMP packet of the file as text, or null. `ExtendMetadata` adds your own `rdf:Description` elements to the XMP metadata of the document. A document without XMP
 metadata first gets a packet from its title, author and dates.
 
 <!-- snippet kind=program -->
@@ -291,8 +403,7 @@ byte[] tagged = PdfOperation.Load(document)
     .ToArray();
 ```
 
-Pass complete elements with their namespace declarations. The text is inserted as it is and not checked, so make sure
-that it is well-formed XML. The metadata is written without compression, so that other tools find it.
+Pass complete elements with their namespace declarations. Text that is not well-formed is refused. The metadata is written without compression, so that other tools find it.
 
 ## Fast web view
 
@@ -323,7 +434,7 @@ do not give the same bytes.
 | Exception | |
 |---|---|
 | `PdfPasswordException` | The file is encrypted, and the password is missing or wrong. |
-| `PdfOperationException` | The data is not a PDF, the file is damaged beyond repair, a page selection is not valid, an attachment exists already, or the result would have no pages. `PdfPasswordException` derives from it. |
+| `PdfOperationException` | The data is not a PDF, the file is damaged beyond repair, a page selection is not valid, an attachment exists already, a form field does not exist or does not take the value, or the result would have no pages. `PdfPasswordException` derives from it. |
 | `FileNotFoundException`, `IOException` | From the file system. |
 
 Parts of a file are read when a step needs them, so damage in a file can show up in any step, not only when it is
@@ -337,7 +448,7 @@ loaded.
   memory. Change it with `ResourceLimits.MaxDecodedPdfBytes`; see
   [Files and data from users](integration.md#files-and-data-from-users).
 - **Files larger than 2 GB are not supported.** A file is read into memory as a whole.
-- **Bookmarks of appended files are not merged**; the result has those of the first file.
 - When pages are removed from a **tagged PDF**, the structure tree stays whole, with the entries of the removed pages.
-- The file is written anew, so a **digital signature** of the loaded file is not valid any more.
-- There is no way to change the content of a page, to fill in form fields or to extract text.
+- The file is written anew, so a **digital signature** of the loaded file is not valid any more. Only a file to which
+  nothing but [`Sign`](#digital-signatures) is applied keeps them.
+- There is no way to change the content of a page, to create form fields or to extract text.

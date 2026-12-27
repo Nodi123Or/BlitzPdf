@@ -500,9 +500,14 @@ internal sealed class TemplateCompiler
                         throw new TemplateException("A table column cannot be 'auto'.", columns.Location);
                 }
                 var extend = Take(attributes, "extend-last-cells");
+                var split = Take(attributes, "split-columns");
+                var repeated = split is null ? -1 : ConstantNumber(split);
+                if (split is not null && (repeated < 0 || repeated >= specs.Length || repeated != Math.Floor(repeated)))
+                    throw new TemplateException("<table split-columns> is the number of columns that are repeated: from 0 to one less than the table has.", split.Location);
                 var patch = CompilePatch(attributes, name);
                 return new TableNode(location, patch, specs, CompileChildren(element, ChildContext.Table, []))
                 {
+                    SplitColumns = (int)repeated,
                     ExtendLastCells = extend is not null && CheckConstant(extend, () => AttributeParsers.Bool(extend.Value)),
                 };
             }

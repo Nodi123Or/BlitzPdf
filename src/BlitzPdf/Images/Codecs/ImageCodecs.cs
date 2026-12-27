@@ -112,18 +112,21 @@ internal static class PdfImageEncoder
     public static PdfImageData EncodeFile(byte[] data, ImageFormat format, double dpiX, double dpiY)
     {
         var (rgba, width, height) = ImageCodecs.DecodeToRgba(data);
-        return Encode(rgba, width, height, 0, format, dpiX, dpiY);
+        return Encode(rgba, width, height, 0, format, dpiX, dpiY, format == ImageFormat.Webp ? WebpDecoder.ColorProfile(data) : null);
     }
 
     /// <summary>
     /// Prepares pixels for PDF. <paramref name="jpegQuality"/> 0 = lossless (Flate, PNG predictors), 1–100 = the color
     /// as JPEG (DCT). Gray images use one channel; transparency goes into a Flate-compressed soft mask.
     /// </summary>
-    public static PdfImageData Encode(ReadOnlySpan<byte> rgba, int width, int height, int jpegQuality, ImageFormat format, double dpiX, double dpiY)
+    public static PdfImageData Encode(ReadOnlySpan<byte> rgba, int width, int height, int jpegQuality, ImageFormat format, double dpiX, double dpiY, byte[]? profile = null)
     {
         var count = checked(width * height);
         rgba = rgba[..(count * 4)];
         ImageOps.Analyze(rgba, out var opaque, out var gray);
+        // The profile of an RGB image describes three components; those of gray and CMYK images do not fit RGB pixels.
+        profile = IccProfile.Check(profile, 3);
+        gray &= profile is null;
         var channels = gray ? 1 : 3;
         var colorSpace = gray ? "/DeviceGray" : "/DeviceRGB";
 
@@ -186,6 +189,7 @@ internal static class PdfImageEncoder
             Data = color,
             Entries = entries.ToArray(),
             Alpha = alpha,
+            ColorProfile = profile,
         };
     }
 

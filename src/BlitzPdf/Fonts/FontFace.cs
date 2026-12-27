@@ -22,12 +22,13 @@ public sealed class FontFace
     private readonly Dictionary<uint, TableRecord> _tables;
     private KerningTable? _kerning;
 
-    private FontFace(ReadOnlyMemory<byte> data, int fontOffset, Dictionary<uint, TableRecord> tables)
+    private FontFace(ReadOnlyMemory<byte> data, int fontOffset, Dictionary<uint, TableRecord> tables, Instance? instance)
     {
         Id = Interlocked.Increment(ref _nextId);
         Data = data;
         _tables = tables;
         FontOffset = fontOffset;
+        _instance = instance;
 
         var head = Table("head");
         UnitsPerEm = ReadU16(head, 18);
@@ -99,7 +100,7 @@ public sealed class FontFace
         ReadNames(out var family, out var subfamily, out var postScript);
         FamilyName = family;
         StyleName = subfamily;
-        PostScriptName = SanitizePostScriptName(postScript ?? $"{family}-{subfamily}");
+        PostScriptName = instance?.PostScriptName ?? SanitizePostScriptName(postScript ?? $"{family}-{subfamily}");
 
         _advances = ReadAdvances();
         // Subset fonts in a PDF have no 'cmap' (CID → glyph goes through /CIDToGIDMap); the map then stays empty.
@@ -109,7 +110,9 @@ public sealed class FontFace
             ascii[c] = GetGlyphId(c);
         AsciiGlyphs = ascii;
 
-        IsCff = _tables.ContainsKey(Tag("CFF ")) || _tables.ContainsKey(Tag("CFF2"));
+        if (_tables.ContainsKey(Tag("CFF2")))
+            throw new FontFormatException("Variable fonts with CFF2 outlines are not supported, because PDF has no way to embed them; use the TrueType (.ttf) version of the font.");
+        IsCff = _tables.ContainsKey(Tag("CFF "));
         if (!IsCff)
         {
             if (!_tables.ContainsKey(Tag("glyf")) || !_tables.ContainsKey(Tag("loca")))
@@ -131,7 +134,9 @@ public sealed class FontFace
     }
 
     /// <summary>Parses a font from memory that stays unchanged and alive as long as the font (e.g. an embedded resource).</summary>
-    internal static FontFace Load(ReadOnlyMemory<byte> data, int collectionIndex = 0)
+    internal static FontFace Load(ReadOnlyMemory<byte> data, int collectionIndex = 0) => Load(data, collectionIndex, null);
+
+    private static FontFace Load(ReadOnlyMemory<byte> data, int collectionIndex, Instance? instance)
     {
         try
         {
@@ -162,7 +167,7 @@ public sealed class FontFace
                 tables[tag] = new TableRecord(offset, length);
             }
 
-            return new FontFace(data, fontOffset, tables);
+            return new FontFace(data, fontOffset, tables, instance);
         }
         catch (Exception e) when (e is ArgumentOutOfRangeException { ParamName: not nameof(collectionIndex) } or IndexOutOfRangeException)
         {
@@ -250,6 +255,84 @@ public sealed class FontFace
     /// <summary>PostScript name, family, style and weight, for diagnostics.</summary>
     public override string ToString() => $"{PostScriptName} ({FamilyName} {StyleName}, {Weight}{(IsItalic ? " italic" : "")})";
 
+    // ---- Variable fonts -----------------------------------------------------------------------
+
+    /// <summary>What a face made from a variable font came from.</summary>
+    private sealed record Instance(FontFace Source, double[] Values, string PostScriptName);
+
+    private readonly Instance? _instance;
+    private IReadOnlyList<FontAxis>? _axes;
+    private System.Collections.Concurrent.ConcurrentDictionary<string, Lazy<FontFace>>? _instances;
+
+    /// <summary>
+    /// The axes of a variable font (weight, width…); empty for other fonts. In a <see cref="FontLibrary"/> the weight,
+    /// and italic when the font has a slant axis, follow the text style by themselves; the other axes keep their
+    /// default, or the value of <see cref="WithVariation"/>.
+    /// </summary>
+    public IReadOnlyList<FontAxis> Axes => _axes ??= _instance?.Source.Axes ?? FontInstancer.ReadAxes(this);
+
+    /// <summary>
+    /// The variable font at another place on its axes. The other axes stay as they are, and values outside an axis are
+    /// brought to its end. Outlines and widths are exact; kerning is that of the default place.
+    /// </summary>
+    /// <example><code>
+    /// var face = FontFace.Load("fonts/RobotoFlex.ttf");
+    /// fonts.Register(face.WithVariation(("wdth", 75)), "Roboto Condensed");
+    /// </code></example>
+    /// <exception cref="ArgumentException">The font does not have the axis.</exception>
+    public FontFace WithVariation(params (string Axis, double Value)[] values)
+    {
+        ArgumentNullException.ThrowIfNull(values);
+        var source = _instance?.Source ?? this;
+        var axes = source.Axes;
+        var place = _instance is null ? axes.Select(a => a.Default).ToArray() : (double[])_instance.Values.Clone();
+        foreach (var (axis, value) in values)
+        {
+            var index = -1;
+            for (var i = 0; i < axes.Count; i++)
+                if (axes[i].Tag == axis)
+                    index = i;
+            if (index < 0)
+                throw new ArgumentException($"Font '{PostScriptName}' has no axis '{axis}'. Its axes: {(axes.Count == 0 ? "none (it is not a variable font)" : string.Join(", ", axes.Select(a => a.Tag)))}.", nameof(values));
+            place[index] = Math.Clamp(value, axes[index].Minimum, axes[index].Maximum);
+        }
+        return source.At(place);
+    }
+
+    private FontFace At(double[] place)
+    {
+        var axes = Axes;
+        if (Enumerable.Range(0, place.Length).All(i => place[i] == axes[i].Default))
+            return this;
+        var instances = _instances ?? Interlocked.CompareExchange(ref _instances, [], null) ?? _instances!;
+        var key = string.Join(',', place.Select(v => v.ToString("R", System.Globalization.CultureInfo.InvariantCulture)));
+        return instances.GetOrAdd(key, _ => new Lazy<FontFace>(() =>
+            Load(FontInstancer.Create(this, axes, place), 0, new Instance(this, place, InstanceName(axes, place))))).Value;
+    }
+
+    /// <summary>A PostScript name of its own for every place: "Inter-Bold", "Inter-wght450", "Roboto-Bold-wdth75".</summary>
+    private string InstanceName(IReadOnlyList<FontAxis> axes, double[] place)
+    {
+        var dash = PostScriptName.IndexOf('-');
+        var name = new StringBuilder(dash > 0 ? PostScriptName[..dash] : PostScriptName);
+        for (var i = 0; i < place.Length; i++)
+        {
+            var value = place[i].ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
+            if (axes[i].Tag == "wght")
+                name.Append('-').Append(place[i] switch
+                {
+                    100 => "Thin", 200 => "ExtraLight", 300 => "Light", 400 => "Regular", 500 => "Medium",
+                    600 => "SemiBold", 700 => "Bold", 800 => "ExtraBold", 900 => "Black", _ => "wght" + value,
+                });
+            else if (place[i] != axes[i].Default)
+                name.Append('-').Append(axes[i].Tag).Append(value.Replace('-', 'm'));
+        }
+        return SanitizePostScriptName(name.ToString());
+    }
+
+    /// <summary>The axis with this tag, or null.</summary>
+    internal FontAxis? Axis(string tag) => Axes.FirstOrDefault(a => a.Tag == tag);
+
     // ---- Glyphs and measurement ---------------------------------------------------------------
 
     /// <summary>Glyph ID for a Unicode code point; 0 (.notdef) if the font does not have it or its cmap points outside the font.</summary>
@@ -261,6 +344,34 @@ public sealed class FontFace
 
     /// <summary>Whether the font has a glyph for the Unicode code point.</summary>
     public bool HasGlyph(int codePoint) => GetGlyphId(codePoint) != 0;
+
+    /// <summary>The color glyphs (emoji) of the font; null for other fonts. Read on first use.</summary>
+    internal ColorGlyphs? Colors
+    {
+        get
+        {
+            if (!_colorsRead)
+            {
+                _colors = ColorGlyphs.Read(this);
+                Volatile.Write(ref _colorsRead, true);
+            }
+            return _colors;
+        }
+    }
+
+    private ColorGlyphs? _colors;
+    private bool _colorsRead;
+    private Dictionary<(int CodePoint, int Selector), int>? _variations;
+
+    /// <summary>
+    /// What the font does with a character and the variation selector after it (cmap format 14): the glyph for the two,
+    /// 0 = the usual glyph of the character, -1 = it does not know the pair.
+    /// </summary>
+    internal int GetVariation(int codePoint, int selector)
+    {
+        var variations = _variations ??= TryTable("cmap", out var cmap) ? CmapReader.ReadVariations(cmap) : [];
+        return variations.TryGetValue((codePoint, selector), out var glyph) && glyph < NumGlyphs ? glyph : -1;
+    }
 
     /// <summary>Glyph IDs of the code points 0–127 (text shaping looks up almost only these).</summary>
     internal ushort[] AsciiGlyphs { get; }
@@ -337,6 +448,8 @@ public sealed class FontFace
     internal short IndexToLocFormat { get; }
     internal int NumberOfHMetrics { get; }
     internal ReadOnlySpan<ushort> Advances => _advances;
+
+    internal IEnumerable<string> TableTags => _tables.Keys.Select(TagName);
 
     internal bool TryTable(string tag, out ReadOnlySpan<byte> table)
     {

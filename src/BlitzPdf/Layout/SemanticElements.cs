@@ -110,14 +110,14 @@ internal sealed class SemanticElement(Element child, SemanticInfo info) : Contai
             var (px, py, pw, ph) = context.ToPage(x, y, width, height);
             node.BBox = [px, context.PageHeight - py - ph, px + pw, context.PageHeight - py];
         }
-        else if (tags.OutlineFromHeadings && type.Length == 2 && type[0] == 'H' && type[1] is >= '1' and <= '6')
+        else if (tags.OutlineFromHeadings && Pdf.StructureBuilder.HeadingLevel(type) is > 0 and var level)
         {
             var top = context.PageHeight - context.ToPage(x, y, 0, 0).Y;
             if (!context.Document.HasBookmarkAt(page, top))
             {
                 var title = info.Alt ?? TextOf(Child);
                 if (title.Length > 0)
-                    context.Document.AddBookmark(title, type[1] - '1', page, top);
+                    context.Document.AddBookmark(title, level - 1, page, top);
             }
         }
         return node;

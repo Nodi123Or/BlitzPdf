@@ -15,6 +15,7 @@ internal static class JpegReader
         int width = 0, height = 0, components = 0, precision = 0;
         double dpiX = 0, dpiY = 0;
         var adobe = false;
+        SortedDictionary<int, byte[]>? profileParts = null;
 
         var pos = 2;
         while (pos + 4 <= data.Length)
@@ -60,6 +61,9 @@ internal static class JpegReader
                     else if (unit == 2) { dpiX = x * 2.54; dpiY = y * 2.54; }
                     break;
                 }
+                case 0xE2 when segment.Length > 14 && segment[..12].SequenceEqual("ICC_PROFILE\0"u8):
+                    (profileParts ??= [])[segment[12]] = segment[14..].ToArray(); // a large profile is split into numbered parts
+                    break;
                 case 0xEE when segment.Length >= 12 && segment[..5].SequenceEqual("Adobe"u8):
                     adobe = true;
                     break;
@@ -95,6 +99,7 @@ internal static class JpegReader
             DpiY = dpiY,
             Data = data,
             Entries = entries.ToArray(),
+            ColorProfile = IccProfile.Check(profileParts is null ? null : [.. profileParts.Values.SelectMany(part => part)], components),
         };
     }
 }

@@ -112,11 +112,11 @@ sealed class Box
     Box PaddingHorizontal(double value);  // Left and right padding in pt.
     Box Background(Color color);  // Background color, painted inside the margin (under the padding and content).
     Box Background(string hex);  // Background color from hex notation (see FromHex).
-    Box Border(double width, Color? color = null);  // Border of the given width in pt on all four sides. All sides share one color: black unless set here or with BorderColor; null keeps the current color.
-    Box BorderTop(double width, Color? color = null);  // Top border of the given width in pt. A color given here applies to the borders of all sides.
-    Box BorderRight(double width, Color? color = null);  // Right border of the given width in pt. A color given here applies to the borders of all sides.
-    Box BorderBottom(double width, Color? color = null);  // Bottom border of the given width in pt. A color given here applies to the borders of all sides.
-    Box BorderLeft(double width, Color? color = null);  // Left border of the given width in pt. A color given here applies to the borders of all sides.
+    Box Border(double width, Color? color = null);  // Border of the given width in pt on all four sides. The color is black unless set here or with BorderColor; null keeps the current color.
+    Box BorderTop(double width, Color? color = null);  // Top border of the given width in pt. A color given here is for this side, and for the sides that have none of their own.
+    Box BorderRight(double width, Color? color = null);  // Right border of the given width in pt. A color given here is for this side, and for the sides that have none of their own.
+    Box BorderBottom(double width, Color? color = null);  // Bottom border of the given width in pt. A color given here is for this side, and for the sides that have none of their own.
+    Box BorderLeft(double width, Color? color = null);  // Left border of the given width in pt. A color given here is for this side, and for the sides that have none of their own.
     Box BorderColor(Color color);  // Color of the borders of all sides (default black).
     Box BackgroundGradient(double angle, params Color[] colors);  // Background that changes color along a line at angle (0° = left to right, 90° = top to bottom).
     Box BorderGradient(double angle, params Color[] colors);  // Border painted with a gradient instead of one color (see BackgroundGradient).
@@ -186,7 +186,7 @@ sealed class Box
     Box ApplyIf(bool condition, Action<Box> style);  // Applies the styling only when the condition holds.
     Box Bookmark(string title, int level = 0);  // Entry in the PDF outline (bookmarks), at the place where the box first appears.
     Box TextStyle(Func<TextStyle, TextStyle> modify);  // Modifies the default text style for all content of this box.
-    void Text(string text, Func<TextStyle, TextStyle>? style = null, TextAlignment? alignment = null);  // Text in the inherited style, optionally modified (s => s.Bold().WithSize(10)).
+    void Text(string? text, Func<TextStyle, TextStyle>? style = null, TextAlignment? alignment = null);  // Text in the inherited style, optionally modified (s => s.Bold().WithSize(10)). A missing value (null) is empty text; it takes the height of one line.
     void Text(Action<RichText> compose);  // Paragraph made of several differently styled parts, with page number and total page count.
     void Image(Image image, ImageFit fit = Width);  // Raster image as the content of the box. fit says how it uses the space (default: full width, height from the aspect ratio).
     void Image(Func<ImageSize, Image?> source);  // Image chosen or made for the size of the space it gets (e.g. a chart rendered by another library at exactly that size). It fills the space of the box, so give the box a size. Null = nothing is drawn.
@@ -236,7 +236,7 @@ sealed class Box
     Box SemanticHeading4();  // A heading of level 4 (H4); see SemanticHeading1.
     Box SemanticHeading5();  // A heading of level 5 (H5); see SemanticHeading1.
     Box SemanticHeading6();  // A heading of level 6 (H6); see SemanticHeading1.
-    Box SemanticHeading(int level);  // A heading of the given level, 1 to 6 (H1…H6); see SemanticHeading1.
+    Box SemanticHeading(int level);  // A heading of the given level, 1 to 20; see SemanticHeading1. PDF has the levels 1 to 6: deeper ones are written as H7 and so on and marked as a kind of H6; in the outline every level is a level of its own.
     Box SemanticList();  // A list (L) of SemanticListItem.
     Box SemanticListItem();  // An item of a list (LI): a SemanticListLabel and a SemanticListItemBody. Text directly in it is its body.
     Box SemanticListLabel();  // The bullet or number of a list item (Lbl).
@@ -640,6 +640,21 @@ static class FontFeatures
 }
 ```
 
+### FormFillOptions
+
+Settings for `FillForm`.
+
+<!-- snippet kind=none -->
+```csharp
+sealed class FormFillOptions
+{
+    FormFillOptions();
+    string? FontFamily { get; set; }  // The font family of the filled-in texts; null = the family the form asks for if it is registered, otherwise the built-in one. The font is embedded, so every character it has (and its fallback families have) can be used.
+    FontLibrary? Fonts { get; set; }  // Where the fonts come from; null = Default.
+    bool IgnoreUnknownFields { get; set; }  // Values for fields that the form does not have are left out; by default they are an error.
+}
+```
+
 ### HAlign
 
 Horizontal alignment of content inside a box.
@@ -820,6 +835,21 @@ readonly struct Margins
     double Right { get; init; }  // Right margin in pt (finite, not negative).
     double Bottom { get; init; }  // Bottom margin in pt (finite, not negative).
     double Left { get; init; }  // Left margin in pt (finite, not negative).
+}
+```
+
+### MissingCharacter
+
+A character that no font of the document has, neither the font of the text nor a fallback font: it is drawn as an empty box (see `MissingCharacters`).
+
+<!-- snippet kind=none -->
+```csharp
+sealed record MissingCharacter
+{
+    MissingCharacter(int CodePoint, string FontFamily);
+    int CodePoint { get; init; }  // Unicode code point.
+    string FontFamily { get; init; }  // Family of the font that the text asked for.
+    string Text { get; }  // The character as text.
 }
 ```
 
@@ -1015,6 +1045,21 @@ enum PdfAConformance
 }
 ```
 
+### PdfBookmark
+
+A bookmark (outline entry) of a loaded PDF; see `Bookmarks`.
+
+<!-- snippet kind=none -->
+```csharp
+sealed record PdfBookmark
+{
+    PdfBookmark(string Title, int Level, int? Page);
+    string Title { get; init; }  // The text of the entry.
+    int Level { get; init; }  // 0 = top level, 1 = under the last entry of level 0, and so on.
+    int? Page { get; init; }  // The page it leads to, starting at 1; null when it leads to no page of the document (a heading, a web address).
+}
+```
+
 ### PdfDocument
 
 A PDF document described in code. Data can come from any source (plain C#): The description can be rendered multiple times (`WriteTo`); it is laid out anew each time.
@@ -1051,10 +1096,51 @@ sealed class PdfDocument
     ImageCompressionQuality ImageCompressionQuality { get; set; }  // How images that are not JPEG files already are compressed: Best (default) is lossless, the other levels store them as JPEG. WithCompressionQuality on an image wins.
     IReadOnlyList<Page> Pages { get; }  // Page definitions (sections) in the order they were added.
     IReadOnlyDictionary<string, IReadOnlyList<ContentPosition>> CapturedPositions { get; }  // Where the boxes marked with CapturePosition were drawn in the last rendering of this document, by name (a box split across pages has one entry per page). Empty before the first rendering.
+    IReadOnlyList<MissingCharacter> MissingCharacters { get; }  // The characters that no font had when the document was last written or turned into images: they are drawn as empty boxes. Empty before that, and when nothing is missing. To stop with an error at the first one instead, use ThrowOnMissingGlyphs.
     PdfAConformance PdfA { get; set; }  // PDF/A conformance. The document then gets XMP metadata with the conformance claim and an sRGB output intent, and what the standard forbids is an error when the document is written (a font that is not embedded, a file attached to PDF/A-2 that is not a PDF). Levels 2a and 3a also make the document tagged. Can be combined with PdfUA. The library writes colours as DeviceRGB/DeviceGray, which the sRGB output intent covers; a CMYK JPEG image is embedded as it is and is not valid in such a file.
     PdfUAConformance PdfUA { get; set; }  // PDF/UA conformance: the document is tagged (see Tagged), and Title and Language are required. Every figure needs alternative text (SemanticImage); an image without it is treated as decoration. The meaning of the tags (a real reading order, headings that are headings) is up to the author. Can be combined with PdfA.
     bool Tagged { get; set; }  // The PDF is tagged: it carries its logical structure (headings, paragraphs, lists, tables, figures) for screen readers, reflow and text export, as described by the Semantic… methods of Box. PDF/UA and PDF/A levels 2a and 3a tag the document whatever this says. A document that is not tagged is written exactly as before, and semantic tags in it have no effect.
     bool OutlineFromHeadings { get; set; }  // In a tagged document semantic headings (SemanticHeading1…) become outline entries (bookmarks) by themselves, unless the heading has a Bookmark of its own. Default: true.
+}
+```
+
+### PdfFormField
+
+A field of a PDF form; see `FormFields`.
+
+<!-- snippet kind=none -->
+```csharp
+sealed class PdfFormField
+{
+    string Name { get; }  // The full name, with the names of the groups it is in: address.city.
+    PdfFormFieldKind Kind { get; }  // What the field is.
+    string? Value { get; }  // The value: the text, or the selected option. Null for an empty field, a box that is not ticked and a group without a selection. For a list with several selected entries the first one; see Values.
+    IReadOnlyList<string> Values { get; }  // All selected entries of a list; otherwise Value alone, or nothing.
+    IReadOnlyList<string> Options { get; }  // The values that a check box, a radio button or a list can have.
+    string? Description { get; }  // The description that viewers show for the field; null if it has none.
+    int? Page { get; }  // The first page with the field, starting at 1; null if no page shows it.
+    int? MaxLength { get; }  // The largest number of characters of a text; null = no limit.
+    bool IsMultiline { get; }  // A text box with several lines.
+    bool IsReadOnly { get; }  // Viewers do not let the user change the field (FillForm still can).
+    bool IsRequired { get; }  // The form asks for a value.
+}
+```
+
+### PdfFormFieldKind
+
+What a form field is; see `PdfFormField`.
+
+<!-- snippet kind=none -->
+```csharp
+enum PdfFormFieldKind
+{
+    Text,  // A text box.
+    CheckBox,  // A box that is ticked or not.
+    RadioButton,  // A group of buttons of which one is selected.
+    ComboBox,  // A drop-down list, possibly with a text of one's own.
+    ListBox,  // A list that is always open, possibly with several selected entries.
+    PushButton,  // A button that does something; it has no value.
+    Signature,  // A place for a digital signature.
 }
 ```
 
@@ -1071,7 +1157,7 @@ sealed class PdfOperation
     static PdfOperation Load(Stream pdf, string? password = null);  // Loads a PDF from a stream (read to its end; the stream is left open).
     static PdfOperation Load(PdfDocument document);  // Renders a document and loads the result, so every operation also works on a new document.
     PdfOperation TakePages(string selector);  // Keeps the selected pages, in the order of the selection: selects, removes, reorders and repeats pages. The selection uses the notation of qpdf: pages and ranges separated by commas ("1-3,5"), z for the last page, r2 for the second page from the end, descending ranges ("z-1" reverses the document) and a final :even or :odd that keeps every second page of the selection ("1-z:odd"). Page numbers refer to the pages at this point, starting at 1. Outline items, named destinations and links that lead to removed pages are removed.
-    PdfOperation MergeFile(string path, string? pageSelector = null, string? password = null);  // Appends pages of another PDF file.
+    PdfOperation MergeFile(string path, string? pageSelector = null, string? password = null);  // Appends pages of another PDF file. Its links keep working, its form fields join the form of the result, and the bookmarks that lead to the appended pages are added after the ones that are there.
     PdfOperation MergeFile(byte[] pdf, string? pageSelector = null, string? password = null);  // Appends pages of another PDF held in memory.
     PdfOperation Merge(PdfDocument document, string? pageSelector = null);  // Renders a document and appends its pages.
     PdfOperation OverlayFile(string path, OverlayOptions? options = null);  // Draws pages of another PDF file over the content of the pages (a stamp, a letterhead with transparency). The source page is scaled to fit the target page and centered.
@@ -1088,8 +1174,18 @@ sealed class PdfOperation
     void Save(string path, CancellationToken cancellationToken = default(CancellationToken));  // Saves the result to a file (an existing file is overwritten, also the file that was loaded). The file is replaced only after the result was written completely.
     byte[] ToArray(CancellationToken cancellationToken = default(CancellationToken));  // The result as a byte array.
     void WriteTo(Stream output, CancellationToken cancellationToken = default(CancellationToken));  // Writes the result to a stream (the stream is left open).
+    PdfOperation FillForm(IReadOnlyDictionary<string, string?> values, FormFillOptions? options = null);  // Fills in form fields. A text field takes the text, a check box "true" or "false" (or the name of its ticked state), a radio button or a list one of its Options. Null empties a field. Scripts of the form (calculated totals, number formats) do not run: fill in those fields too.
+    PdfOperation SetField(string name, params string?[]? values);  // Fills in one form field; several values select several entries of a list. See FillForm.
+    PdfOperation FlattenForm();  // Turns the form into ordinary page content: the fields look as they do now and can no longer be changed. This also applies to signature fields, whose signature is lost.
+    PdfOperation AddBookmark(string title, int page, int level = 0, double top = 0);  // Adds a bookmark at the end of the outline. A level above 0 puts it under the last entry of the level before; levels that are skipped do not count.
+    PdfOperation RemoveBookmarks();  // Removes every bookmark, for example to write new ones with AddBookmark.
+    PdfOperation AddSection(string name, int page, double top = 0);  // Gives a section name a place in the document. Links to a name that the files do not have themselves lead there: a new table of contents can link to the pages of a file that is merged behind it. The name is also a named destination of the file: offer.pdf#nameddest=terms opens it there in a browser.
+    PdfOperation Sign(PdfSignatureOptions options);  // Signs the document (PAdES, ISO 32000: viewers show that it was not changed, and by whom it was signed). The signature is made when the result is written, after all other operations, whatever the order of the calls. Several calls give several signatures. A document that is only signed is extended and not written anew, so earlier signatures stay valid. Together with other operations that is not possible: signing then fails if the document has a signature already.
     int PageCount { get; }  // The number of pages the result has at this point.
     bool IsEncrypted { get; }  // The loaded file is encrypted.
+    IReadOnlyList<PdfFormField> FormFields { get; }  // The fields of the form (AcroForm), in the order of the file; empty for a document without a form.
+    IReadOnlyList<PdfBookmark> Bookmarks { get; }  // The bookmarks of the document at this point, in reading order. Pages are counted as they are now, after TakePages and MergeFile.
+    string? XmpMetadata { get; }  // The XMP metadata of the document as XML text; null when it has none. It can be read with XDocument, for example to find the profile of an e-invoice.
 }
 ```
 
@@ -1161,6 +1257,49 @@ sealed class PdfPreviewSession
     string Url { get; }  // Address of the preview page.
     int PageCount { get; }  // Number of pages of the last successful drawing.
     string? LastError { get; }  // The message of the last drawing, when it failed (the preview keeps showing the last good pages).
+}
+```
+
+### PdfSignatureOptions
+
+A digital signature for `Sign`.
+
+<!-- snippet kind=none -->
+```csharp
+sealed class PdfSignatureOptions
+{
+    PdfSignatureOptions();
+    X509Certificate2? Certificate { get; set; }  // The certificate of the signer with its private key (RSA or ECDSA).
+    IReadOnlyList<X509Certificate2> AdditionalCertificates { get; set; }  // The certificates between the signer's and the root, stored in the file so that the signature can be checked without looking for them.
+    Func<byte[], HashAlgorithmName, byte[]>? SignData { get; set; }  // Signs with a key that Certificate does not contain (a smart card, a cloud service): gets the data and the hash algorithm, and returns the RSA signature (PKCS #1) or the ECDSA signature (DER).
+    HashAlgorithmName? HashAlgorithm { get; set; }  // SHA-256, SHA-384 or SHA-512; null = SHA-256, or the one that fits the curve of an ECDSA key.
+    Uri? TimestampServer { get; set; }  // A time stamp server (RFC 3161), which confirms when the document was signed. It gets a hash of the signature, not the document. Null = the signature only has the time of this computer.
+    Func<byte[], byte[]>? TimestampRequest { get; set; }  // Instead of TimestampServer, for a server with a login: sends the request (application/timestamp-query) and returns the answer (application/timestamp-reply).
+    DateTimeOffset? SigningTime { get; set; }  // The time of signing; null = now.
+    string? Name { get; set; }  // The name of the signer; null = the name in the certificate.
+    string? Reason { get; set; }  // Why the document is signed.
+    string? Location { get; set; }  // Where the document is signed.
+    string? ContactInfo { get; set; }  // How to reach the signer.
+    string? FieldName { get; set; }  // The signature field. An empty field with this name is used where the form has it; otherwise a new one is added. Null = a new field.
+    PdfSignaturePlace? Place { get; set; }  // Draws the signature on a page: the page (starting at 1) and the place in points from the top left corner. Null = the signature is only listed by the viewer. An existing field has its own place.
+    Action<Box>? Appearance { get; set; }  // What is drawn at the place; null = name, reason, location and time as text.
+}
+```
+
+### PdfSignaturePlace
+
+Where a signature is drawn; see `Place`.
+
+<!-- snippet kind=none -->
+```csharp
+sealed record PdfSignaturePlace
+{
+    PdfSignaturePlace(int Page, double X, double Y, double Width, double Height);
+    int Page { get; init; }  // The page, starting at 1.
+    double X { get; init; }  // Distance from the left edge of the page in points.
+    double Y { get; init; }  // Distance from the top edge of the page in points.
+    double Width { get; init; }  // Width in points.
+    double Height { get; init; }  // Height in points.
 }
 ```
 
@@ -1250,10 +1389,10 @@ Paragraph made of parts (spans) with their own styles.
 sealed class RichText
 {
     RichText Style(Func<TextStyle, TextStyle> modify);  // Modifies the style of all parts of this paragraph.
-    RichText Span(string text, Func<TextStyle, TextStyle>? style = null);  // Adds a part of text. style modifies the style of the paragraph for this part only (null = the paragraph style).
-    RichText Line(string text = "", Func<TextStyle, TextStyle>? style = null);  // Text followed by a line break.
-    RichText Hyperlink(string text, string uri, Func<TextStyle, TextStyle>? style = null);  // Text that opens a URI when clicked. Style it as you like (it is not underlined by itself).
-    RichText SectionLink(string text, string sectionName, Func<TextStyle, TextStyle>? style = null);  // Text that jumps to a Section of this document when clicked.
+    RichText Span(string? text, Func<TextStyle, TextStyle>? style = null);  // Adds a part of text. style modifies the style of the paragraph for this part only (null = the paragraph style).
+    RichText Line(string? text = "", Func<TextStyle, TextStyle>? style = null);  // Text followed by a line break.
+    RichText Hyperlink(string? text, string uri, Func<TextStyle, TextStyle>? style = null);  // Text that opens a URI when clicked. Style it as you like (it is not underlined by itself).
+    RichText SectionLink(string? text, string sectionName, Func<TextStyle, TextStyle>? style = null);  // Text that jumps to a Section of this document when clicked.
     RichText Element(Action<Box> compose, InlineAlignment alignment = AboveBaseline);  // Any content placed in the line like a word (an icon, a small image, a badge). It takes its natural size, so give content that would otherwise fill the space (an image, a chart) a width or height.
     RichText PageNumber(Func<TextStyle, TextStyle>? style = null, Func<int, string>? format = null);  // Current page number.
     RichText TotalPages(Func<TextStyle, TextStyle>? style = null, Func<int, string>? format = null);  // Total number of pages in the document.
@@ -1292,16 +1431,17 @@ Table: columns, header and footer (repeated on every page) and cells row by row.
 ```csharp
 sealed class TableBuilder
 {
+    TableBuilder SplitColumns(int repeatedColumns = 1, double spacing = 12);  // Lets a table be wider than the page: the columns that do not fit continue in further tables below the first (on the following pages when there is no room), each starting with the first repeatedColumns columns, usually the names of the rows. Header and footer cells go with their columns; a cell that spans columns of two parts is drawn in both. A relative column moves on when it would get less than 40 pt × its weight.
     TableBuilder Columns(params string[] specs);  // Columns from spec strings: "24" (pt) or "*" / "2.2*" (relative).
     TableBuilder ConstantColumn(double width);  // Adds a column of a fixed width in pt.
     TableBuilder RelativeColumn(double weight = 1);  // Adds a column that shares the width left over by the constant columns with the other relative columns, in proportion to weight (must be greater than 0).
     Box HeaderCell(int columnSpan = 1, int rowSpan = 1);  // Header cell (the header is drawn at the top of the table on every page).
-    TableBuilder Header(params string[] titles);  // Header made of texts, one per column (styling from HeaderCellStyle).
+    TableBuilder Header(params string?[] titles);  // Header made of texts, one per column (styling from HeaderCellStyle).
     Box FooterCell(int columnSpan = 1, int rowSpan = 1);  // Footer cell (the footer is drawn at the bottom of the table on every page).
-    TableBuilder Footer(params string[] texts);  // Footer made of texts, one per column (styling from FooterCellStyle).
+    TableBuilder Footer(params string?[] texts);  // Footer made of texts, one per column (styling from FooterCellStyle).
     Box Cell(int columnSpan = 1, int rowSpan = 1);  // Next cell: placed row by row, left to right, in the first free place (places taken by cells that span rows are skipped). A cell spanning rows that does not fit on the page continues on the next one.
     Box CellAt(int row, int column, int columnSpan = 1, int rowSpan = 1);  // Cell at an exact place (row and column are 1-based), whatever the order of the calls. Cells placed this way may overlap other cells; the ones added later are drawn over the earlier ones.
-    TableBuilder Row(params string[] texts);  // Row made of texts (styling from CellStyle).
+    TableBuilder Row(params string?[] texts);  // Row made of texts (styling from CellStyle); null is an empty cell.
     TableBuilder();
     Action<Box>? HeaderCellStyle { get; set; }  // Styling of cells created by Header (e.g. background, padding, bold).
     Action<Box>? FooterCellStyle { get; set; }  // Styling of cells created by Footer.
@@ -1838,6 +1978,22 @@ static class XlsxReader
 
 ## BlitzPdf.Fonts
 
+### FontAxis
+
+An axis of a variable font, e.g. the weight (`wght`) from 100 to 900.
+
+<!-- snippet kind=none -->
+```csharp
+sealed record FontAxis
+{
+    FontAxis(string Tag, double Minimum, double Default, double Maximum);
+    string Tag { get; init; }  // Four characters: wght (weight), wdth (width in percent), slnt (slant in degrees), ital, opsz (optical size) or a tag of the font.
+    double Minimum { get; init; }  // The lowest value.
+    double Default { get; init; }  // The value of the outlines as they are stored in the file.
+    double Maximum { get; init; }  // The highest value.
+}
+```
+
 ### FontBoundingBox
 
 Bounding box of all glyphs (head table), in font units.
@@ -1865,6 +2021,7 @@ sealed class FontFace
     static FontFace Load(byte[] data, int collectionIndex = 0);  // Parses a font from bytes (.ttf, .otf or a single font from a .ttc collection).
     static FontFace Load(string path, int collectionIndex = 0);  // Parses a font file (.ttf, .otf or one font of a .ttc collection, chosen by collectionIndex).
     static FontFace Load(Stream stream, int collectionIndex = 0);  // Parses a font from a stream, read to its end and left open (see Load).
+    FontFace WithVariation(params (string Axis, double Value)[] values);  // The variable font at another place on its axes. The other axes stay as they are, and values outside an axis are brought to its end. Outlines and widths are exact; kerning is that of the default place.
     ushort GetGlyphId(int codePoint);  // Glyph ID for a Unicode code point; 0 (.notdef) if the font does not have it or its cmap points outside the font.
     bool HasGlyph(int codePoint);  // Whether the font has a glyph for the Unicode code point.
     int GetAdvance(ushort glyphId);  // Glyph width in font units.
@@ -1897,6 +2054,7 @@ sealed class FontFace
     short StrikeoutSize { get; }  // Thickness of the strikeout line; UnderlineThickness when the font does not say.
     FontBoundingBox BoundingBox { get; }  // Bounding box of all glyphs (head table).
     int EmbeddingFlags { get; }  // OS/2 fsType: embedding permissions (0 = unrestricted).
+    IReadOnlyList<FontAxis> Axes { get; }  // The axes of a variable font (weight, width…); empty for other fonts. In a FontLibrary the weight, and italic when the font has a slant axis, follow the text style by themselves; the other axes keep their default, or the value of WithVariation.
     bool HasKerning { get; }  // Whether the font has kerning (GPOS 'kern' or the legacy 'kern' table).
 }
 ```
@@ -1935,7 +2093,7 @@ sealed class FontLibrary
     int RegisterSystemFonts();  // Registers the fonts installed on this computer (Windows, macOS and Linux font folders). Opt-in: documents that use system fonts look different on computers that have other fonts, and reading hundreds of files takes a moment, so call it once at startup.
     static IReadOnlyList<string> SystemFontFolders();  // The folders operating systems keep fonts in (those that exist on this computer).
     FontFace RegisterEmbeddedResource(Assembly assembly, string resourceName, int collectionIndex = 0);  // Registers a font embedded in an assembly as a resource. The name may be the full resource name or its end ("Inter-Regular.ttf" finds "MyApp.Fonts.Inter-Regular.ttf").
-    FontFace? Find(string family, int weight = 400, bool italic = false);  // The best font for the requested family, weight and style, or null if the family does not exist. The weight is chosen by CSS rules (e.g. 500 → 400 if there is no 500; 600 → 700 if there is no 600).
+    FontFace? Find(string family, int weight = 400, bool italic = false);  // The best font for the requested family, weight and style, or null if the family does not exist. The weight is chosen by CSS rules (e.g. 500 → 400 if there is no 500; 600 → 700 if there is no 600). A variable font gives every weight of its weight axis, and italic when it has a slant axis.
     FontFace Get(string family, int weight = 400, bool italic = false);  // Like Find, but throws an exception listing the available families.
     static FontLibrary Default { get; }  // Global library with the built-in Lato fonts.
     IReadOnlyList<string> Families { get; }  // Names of the registered families.
@@ -2062,6 +2220,36 @@ sealed class LayoutException : Exception
 
 ## BlitzPdf.Text
 
+### TabAlignment
+
+How the text after a tab is placed at its `TabStop`.
+
+<!-- snippet kind=none -->
+```csharp
+enum TabAlignment
+{
+    Left,  // The text starts at the stop.
+    Center,  // The text is centered on the stop.
+    Right,  // The text ends at the stop, for example the page number in a table of contents.
+}
+```
+
+### TabStop
+
+A place that a tab character (`\t`) moves to; set with `WithTabStops`. Every tab goes to the next stop after the text before it. Behind the last stop, a tab is a space.
+
+<!-- snippet kind=none -->
+```csharp
+sealed record TabStop
+{
+    TabStop(double Position, TabAlignment Alignment = Left, string? Leader = null);
+    static TabStop AtEnd(string? leader = null);  // The right edge of the text: what follows the tab ends there.
+    TabAlignment Alignment { get; init; }  // How the text after the tab is placed.
+    string? Leader { get; init; }  // Characters that fill the gap, for example "." or " ."; null = empty.
+    double Position { get; init; }  // Distance in pt from the left edge of the text; positive infinity = the right edge.
+}
+```
+
 ### TextAlignment
 
 Horizontal alignment of paragraph lines.
@@ -2123,6 +2311,21 @@ enum TextPosition
 }
 ```
 
+### TextShadow
+
+A sharp copy of the text behind it; set with `WithShadow`.
+
+<!-- snippet kind=none -->
+```csharp
+sealed record TextShadow
+{
+    TextShadow(double OffsetX, double OffsetY, Color Color);
+    Color Color { get; init; }  // Color of the shadow; it may be transparent.
+    double OffsetX { get; init; }  // Distance to the right in pt (negative = left).
+    double OffsetY { get; init; }  // Distance down in pt (negative = up).
+}
+```
+
 ### TextSpan
 
 A part of a paragraph with a single style.
@@ -2170,7 +2373,10 @@ sealed record TextStyle
     TextStyle WithWordSpacing(double em);  // The same style with extra width of every space, in em (may be negative).
     TextStyle WithLineHeight(double? multiplier);  // The same style with the line height as a multiple of the font size; null = the natural height of the font.
     TextStyle WithParagraphSpacing(double points);  // The same style with extra space in pt after every paragraph.
-    TextStyle WithFirstLineIndent(double points);  // The same style with the first line of every paragraph indented by the given distance in pt.
+    TextStyle WithFirstLineIndent(double points);  // The same style with the first line of every paragraph indented by the given distance in pt; a negative distance indents all other lines instead (a hanging indent).
+    TextStyle WithTabStops(params TabStop[] stops);  // The same style with these tab stops; without any, a tab is a space.
+    TextStyle WithShadow(double offsetX, double offsetY, Color color);  // The same style with a sharp shadow behind the text; the distances are in pt, to the right and down.
+    TextStyle WithShadow(TextShadow? shadow);  // The same style with the given shadow; null removes it.
     TextStyle ClampLines(int maxLines, string ellipsis = "…");  // Shows at most maxLines lines and ends a cut text with ellipsis.
     TextStyle WithBreakAnywhere(bool anywhere = true);  // The same style where a line may break after any character (or, with false, only between words).
     TextStyle WithDirection(TextDirection direction);  // The same style with the given reading direction.
@@ -2196,7 +2402,9 @@ sealed record TextStyle
     double WordSpacing { get; init; }  // Extra width of every space, in em (0.25 = a quarter of the font size).
     double? LineHeight { get; init; }  // Line height as a multiple of the font size (1.5 = 150 %). null = the natural font height (ascender − descender + lineGap; 1.2 for Lato).
     double ParagraphSpacing { get; init; }  // Extra space in pt after every paragraph of a text (paragraphs are separated by line breaks). Paragraph-level: taken from the first part of a text.
-    double FirstLineIndent { get; init; }  // Indentation in pt of the first line of every paragraph. Paragraph-level: taken from the first part of a text.
+    double FirstLineIndent { get; init; }  // Indentation in pt of the first line of every paragraph. A negative value is a hanging indent: the first line starts at the edge and all others are indented by that distance, which is also the first tab stop ("1.\tText"). Paragraph-level: taken from the first part of a text.
+    IReadOnlyList<TabStop>? TabStops { get; init; }  // The places that tab characters (\t) move to, from left to right; null = a tab is a space. Paragraph-level: taken from the first part of a text.
+    TextShadow? Shadow { get; init; }  // A sharp shadow behind the text; null = none.
     int? MaxLines { get; init; }  // At most this many lines are shown; the rest is cut and Ellipsis is appended. Paragraph-level.
     string Ellipsis { get; init; }  // Text appended to the last line when MaxLines cuts the text.
     bool BreakAnywhere { get; init; }  // A line may break after any character, not only between words (long identifiers, URLs, CJK-like text).

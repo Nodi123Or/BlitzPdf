@@ -336,6 +336,8 @@ internal sealed class PdfIndirect : PdfObj
         set => _value = value;
     }
 
+    public bool IsLoaded => _value is not null;
+
     /// <summary>Forgets a value that was read as null (after the cross-reference data of the file was rebuilt).</summary>
     public void ForgetNull()
     {

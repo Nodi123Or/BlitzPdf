@@ -308,6 +308,12 @@ internal abstract class Element
     /// </summary>
     public virtual bool Repeats => false;
 
+    /// <summary>
+    /// Nothing is left but a page break that has already ended its page. When nothing follows it in the document
+    /// section, no empty page is added for it.
+    /// </summary>
+    public virtual bool OnlyPageBreakLeft => false;
+
     private bool _drawnOnce;
 
     /// <summary>For elements without pagination: marks them as drawn.</summary>
@@ -362,6 +368,8 @@ internal abstract class ContainerElement(Element child) : Element
     public override bool IsComplete => Child.IsComplete;
 
     public override bool Repeats => Child.Repeats;
+
+    public override bool OnlyPageBreakLeft => Child.OnlyPageBreakLeft;
 
     public override object? Snapshot() => Child.Snapshot();
 

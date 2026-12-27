@@ -8,8 +8,8 @@ namespace BlitzPdf.Svg;
 /// Reads an SVG document into an <see cref="SvgDrawing"/>. Supported: svg (nested too), g, a, switch, defs, symbol,
 /// use, path, rect, circle, ellipse, line, polyline, polygon, text, tspan, textPath (as plain text), image (PNG and
 /// JPEG, data URIs or files next to the SVG), linearGradient, radialGradient, clipPath, style (simple selectors),
-/// presentation attributes and the style attribute. Elements that cannot be drawn in PDF without rasterizing
-/// (filter, mask, pattern, marker, foreignObject, script, animation) are skipped.
+/// pattern, marker, presentation attributes and the style attribute. Elements that cannot be drawn in PDF without
+/// rasterizing (filter, mask, foreignObject, script, animation) are skipped.
 /// </summary>
 internal sealed class SvgParser
 {
@@ -304,7 +304,7 @@ internal sealed class SvgParser
 
     // ---- Shapes --------------------------------------------------------------------------------------
 
-    private SvgShape? Shape(XElement e, SvgStyle style, double opacity, Viewport viewport, Matrix transform, bool clip = false)
+    private SvgNode? Shape(XElement e, SvgStyle style, double opacity, Viewport viewport, Matrix transform, bool clip = false)
     {
         var w = viewport.Width;
         var h = viewport.Height;
@@ -327,14 +327,15 @@ internal sealed class SvgParser
             return new SvgShape { Path = path, Transform = transform };
 
         var visible = style.Visible;
-        var fill = visible ? Resolve(style.Fill, style, viewport) : null;
+        var fill = visible ? Resolve(style.Fill, style, viewport, style.FillOpacity * opacity) : null;
         var stroke = visible ? Resolve(style.Stroke, style, viewport) : null;
         var strokeWidth = style.StrokeWidth.ToUser(style.FontSize, d);
         if (strokeWidth <= 0)
             stroke = null;
         if (e.Name.LocalName == "line")
             fill = null; // a line has no area
-        if (fill is null && stroke is null)
+        var markers = visible ? Markers(e, path, style, opacity, strokeWidth) : null;
+        if (fill is null && stroke is null && markers is null)
             return null;
 
         double[]? dash = null;
@@ -344,11 +345,12 @@ internal sealed class SvgParser
             if (dash.Length % 2 == 1)
                 dash = [.. dash, .. dash]; // an odd list repeats (SVG)
         }
-        return new SvgShape
+        var clipPath = ClipOf(style, viewport);
+        var shape = new SvgShape
         {
             Path = path,
-            Transform = transform,
-            Clip = ClipOf(style, viewport),
+            Transform = markers is null ? transform : Matrix.Identity,
+            Clip = markers is null ? clipPath : null,
             Fill = fill?.Fill,
             FillAlpha = (fill?.Alpha ?? 1) * style.FillOpacity * opacity,
             EvenOdd = style.FillEvenOdd,
@@ -360,6 +362,100 @@ internal sealed class SvgParser
             MiterLimit = style.MiterLimit,
             Dash = dash,
             DashOffset = style.DashOffset.ToUser(style.FontSize, d),
+        };
+        if (markers is null)
+            return shape;
+        var group = new SvgGroup { Transform = transform, Clip = clipPath, Children = { shape } };
+        group.Children.AddRange(markers);
+        return group;
+    }
+
+    // ---- Markers -------------------------------------------------------------------------------------
+
+    private int _markerDepth;
+
+    /// <summary>The markers of a path, line, polyline or polygon at its points; null if it has none.</summary>
+    private List<SvgNode>? Markers(XElement e, SvgPath path, SvgStyle style, double opacity, double strokeWidth)
+    {
+        if (style.MarkerStart is null && style.MarkerMid is null && style.MarkerEnd is null
+            || e.Name.LocalName is not ("path" or "line" or "polyline" or "polygon") || _markerDepth >= 2)
+            return null;
+        var start = Marker(style.MarkerStart, opacity);
+        var mid = Marker(style.MarkerMid, opacity);
+        var end = Marker(style.MarkerEnd, opacity);
+        if (start is null && mid is null && end is null)
+            return null;
+
+        var result = new List<SvgNode>();
+        var points = path.Vertices();
+        for (var i = 0; i < points.Count; i++)
+        {
+            if (i == 0)
+                Place(start, points[i], first: true);
+            if (i > 0 && i < points.Count - 1)
+                Place(mid, points[i], first: false);
+            if (i == points.Count - 1)
+                Place(end, points[i], first: false);
+        }
+        return result.Count == 0 ? null : result;
+
+        void Place((XElement Element, SvgGroup Content, bool ByStroke)? marker, (double X, double Y, double Angle) at, bool first)
+        {
+            if (marker is not { } m)
+                return;
+            var angle = Attr(m.Element, "orient")?.Trim() switch
+            {
+                "auto" => at.Angle,
+                "auto-start-reverse" => first ? at.Angle + 180 : at.Angle,
+                { } text when text.EndsWith("deg", StringComparison.OrdinalIgnoreCase) => SvgValues.Number(text[..^3]) ?? 0,
+                var text => SvgValues.Number(text) ?? 0,
+            };
+            var scale = m.ByStroke ? strokeWidth : 1;
+            if (scale <= 0)
+                return;
+            result.Add(new SvgGroup
+            {
+                Transform = Matrix.Translate(at.X, at.Y).Then(Matrix.Rotate(angle)).Then(Matrix.Scale(scale, scale)),
+                Children = { m.Content },
+            });
+        }
+    }
+
+    /// <summary>The content of a marker with its reference point at (0, 0).</summary>
+    private (XElement Element, SvgGroup Content, bool ByStroke)? Marker(string? id, double opacity)
+    {
+        if (id is null || !_ids.TryGetValue(id, out var element) || element.Name.LocalName != "marker")
+            return null;
+        var style = StyleOf(element, SvgStyle.Initial);
+        var width = Length(element, "markerWidth", style, 3, 3);
+        var height = Length(element, "markerHeight", style, 3, 3);
+        if (!style.Display || width <= 0 || height <= 0)
+            return null;
+        var viewBox = SvgValues.ViewBoxValue(Attr(element, "viewBox"));
+        var map = viewBox is { } box ? SvgValues.ViewBox(box, width, height, Attr(element, "preserveAspectRatio")) : Matrix.Identity;
+        var size = viewBox is { } b ? new Viewport(b.Width, b.Height) : new Viewport(width, height);
+        var (refX, refY) = map.Apply(Reference("refX", size.Width), Reference("refY", size.Height));
+
+        var content = new SvgGroup { Transform = map };
+        _markerDepth++;
+        Children(element, style, opacity * style.Opacity, size, content.Children, 0);
+        _markerDepth--;
+        if (content.Children.Count == 0)
+            return null;
+        var clipped = style.Overflow is "hidden" or "scroll" or "clip";
+        return (element, new SvgGroup
+        {
+            Transform = Matrix.Translate(-refX, -refY),
+            Clip = clipped ? new SvgClip { Path = SvgPath.Rectangle(0, 0, width, height, 0, 0) } : null,
+            Children = { content },
+        }, Attr(element, "markerUnits") != "userSpaceOnUse");
+
+        double Reference(string name, double extent) => Attr(element, name)?.Trim() switch
+        {
+            "left" or "top" => 0,
+            "center" => extent / 2,
+            "right" or "bottom" => extent,
+            _ => Length(element, name, style, extent),
         };
     }
 
@@ -393,7 +489,8 @@ internal sealed class SvgParser
 
     // ---- Paint -----------------------------------------------------------------------------------------
 
-    private (SvgFill Fill, double Alpha)? Resolve(SvgPaint paint, SvgStyle style, Viewport viewport)
+    /// <param name="opacity">The opacity of the fill: a pattern takes it into its content, so the fill itself has none.</param>
+    private (SvgFill Fill, double Alpha)? Resolve(SvgPaint paint, SvgStyle style, Viewport viewport, double opacity = 1)
     {
         switch (paint)
         {
@@ -410,10 +507,64 @@ internal sealed class SvgParser
                         return (new SvgFill.Solid(gradient.Stops[0].Color), gradient.Stops[0].Alpha);
                     return (new SvgFill.Gradient(gradient), gradient.Alpha);
                 }
-                return Resolve(r.Fallback, style, viewport);
+                if (element?.Name.LocalName == "pattern")
+                    return Pattern(element, viewport, opacity) is { } pattern ? (new SvgFill.Pattern(pattern), 1) : null;
+                return Resolve(r.Fallback, style, viewport, opacity);
             default:
                 return null;
         }
+    }
+
+    private readonly Dictionary<(XElement Element, Viewport Viewport, double Opacity), SvgPattern?> _patterns = [];
+    private int _patternDepth;
+
+    /// <summary>The element and the ones its href leads to: attributes and content not set come from there.</summary>
+    private List<XElement> References(XElement element)
+    {
+        var chain = new List<XElement>();
+        for (var e = element; e is not null && chain.Count < 16 && !chain.Contains(e);)
+        {
+            chain.Add(e);
+            var href = Attr(e, "href") ?? e.Attribute(XName.Get("href", XLink))?.Value;
+            e = href is { Length: > 1 } && href[0] == '#' && _ids.TryGetValue(href[1..], out var next) ? next : null;
+        }
+        return chain;
+    }
+
+    /// <summary>A pattern with its content; null (nothing is painted) if it has no area or uses itself.</summary>
+    private SvgPattern? Pattern(XElement element, Viewport viewport, double opacity)
+    {
+        if (_patternDepth >= 3)
+            return null;
+        if (_patterns.TryGetValue((element, viewport, opacity), out var known))
+            return known;
+        var chain = References(element);
+        string? Get(string attribute) => chain.Select(e => Attr(e, attribute)).FirstOrDefault(v => v is not null);
+
+        var userSpace = Get("patternUnits") == "userSpaceOnUse";
+        double Coordinate(string attribute, double reference) => SvgValues.Length(Get(attribute)) is not { } length ? 0
+            : userSpace ? length.ToUser(16, reference) : length.Unit == SvgUnit.Percent ? length.Value / 100 : length.Value;
+
+        var viewBox = SvgValues.ViewBoxValue(Get("viewBox"));
+        var pattern = new SvgPattern
+        {
+            Tile = (Coordinate("x", viewport.Width), Coordinate("y", viewport.Height), Coordinate("width", viewport.Width), Coordinate("height", viewport.Height)),
+            UserSpace = userSpace,
+            ContentInBounds = Get("patternContentUnits") == "objectBoundingBox",
+            ViewBox = viewBox,
+            PreserveAspectRatio = Get("preserveAspectRatio"),
+            Transform = SvgValues.Transform(Get("patternTransform")),
+        };
+        if (pattern.Tile.Width > 0 && pattern.Tile.Height > 0 && chain.FirstOrDefault(e => e.Elements().Any()) is { } source)
+        {
+            _patternDepth++;
+            Children(source, StyleOf(source, SvgStyle.Initial), opacity, viewBox is { } b ? new Viewport(b.Width, b.Height) : viewport, pattern.Nodes, 0);
+            _patternDepth--;
+        }
+        var result = pattern.Nodes.Count == 0 ? null : pattern;
+        if (_patternDepth == 0)
+            _patterns[(element, viewport, opacity)] = result;
+        return result;
     }
 
     /// <summary>A gradient with its attributes and stops, following href chains (attributes not set are inherited).</summary>
@@ -424,14 +575,7 @@ internal sealed class SvgParser
             return null;
         var radial = name == "radialGradient";
 
-        // Attributes and stops may come from referenced gradients.
-        var chain = new List<XElement>();
-        for (var e = element; e is not null && chain.Count < 16 && !chain.Contains(e);)
-        {
-            chain.Add(e);
-            var href = Attr(e, "href") ?? e.Attribute(XName.Get("href", XLink))?.Value;
-            e = href is { Length: > 1 } && href[0] == '#' && _ids.TryGetValue(href[1..], out var next) ? next : null;
-        }
+        var chain = References(element); // attributes and stops may come from referenced gradients
         string? Get(string attribute) => chain.Select(e => Attr(e, attribute)).FirstOrDefault(v => v is not null);
 
         var userSpace = Get("gradientUnits") == "userSpaceOnUse";
@@ -591,6 +735,7 @@ internal sealed class SvgParser
         {
             SvgFill.Solid s => s.Color,
             SvgFill.Gradient g => g.Value.AverageColor,
+            SvgFill.Pattern p => p.Value.Color,
             _ => Color.Black,
         };
         chunk.Runs.Add(new SvgTextRun

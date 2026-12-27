@@ -220,6 +220,7 @@ public sealed partial class PdfDocument
             state.KnownSections = first.Sections;
         }
         DocumentRenderer.Render(writer, BuildSections(), null, state, cancellationToken);
+        MissingCharacters = writer.MissingCharacters();
         return capture; // the writer is not closed: fonts, the page tree and the trailer are never needed
     }
 
