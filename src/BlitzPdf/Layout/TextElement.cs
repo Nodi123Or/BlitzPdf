@@ -296,7 +296,7 @@ internal sealed class TextElement : Element
                 value = page.TotalPages > 0 ? page.TotalPages : page.PageNumber;
                 break;
             default:
-                value = page.State.TryGetSection(item.Text, out var section)
+                value = page.State.TryGetSection(page.Scope, item.Text, out var section)
                     ? item.Kind switch
                     {
                         TextItemKind.SectionFirstPage => section.FirstNumber,

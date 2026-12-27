@@ -24,6 +24,18 @@ internal readonly record struct PdfLink(double X, double Y, double Width, double
 {
     /// <summary><see cref="Uri"/> is the name of a destination in this document (see <see cref="PdfDocumentWriter.AddDestination"/>).</summary>
     public bool IsInternal { get; init; }
+
+    /// <summary>Where the destination of an internal link is looked for first.</summary>
+    public SectionScope? Scope { get; init; }
+}
+
+/// <summary>
+/// One of several merged documents. Section names belong to it: the same name can be used in every document, and a name
+/// it does not have is looked for in the documents around it (<see cref="Parent"/>; null = the whole result).
+/// </summary>
+internal sealed class SectionScope(SectionScope? parent)
+{
+    public SectionScope? Parent { get; } = parent;
 }
 
 /// <summary>Fonts built into every PDF viewer (they are not embedded in the file).</summary>
@@ -208,10 +220,32 @@ internal sealed class PdfDocumentWriter : IDisposable
         return name;
     }
 
-    private readonly Dictionary<string, (PdfRef Page, double Top)> _destinations = new(StringComparer.Ordinal);
+    private readonly Dictionary<(SectionScope? Scope, string Name), (PdfRef Page, double Top)> _destinations = [];
 
-    /// <summary>A named place in the document that internal links lead to; the first definition of a name wins.</summary>
-    public void AddDestination(string name, PendingPage page, double top) => _destinations.TryAdd(name, (page.Reference, top));
+    /// <summary>
+    /// A named place in the document that internal links lead to; the first definition of a name wins (in its
+    /// <paramref name="scope"/>, and in every one around it).
+    /// </summary>
+    public void AddDestination(string name, PendingPage page, double top, SectionScope? scope = null)
+    {
+        for (; ; scope = scope.Parent)
+        {
+            _destinations.TryAdd((scope, name), (page.Reference, top));
+            if (scope is null)
+                return;
+        }
+    }
+
+    private bool TryGetDestination(in PdfLink link, out (PdfRef Page, double Top) destination)
+    {
+        for (var scope = link.Scope; ; scope = scope.Parent)
+        {
+            if (_destinations.TryGetValue((scope, link.Uri), out destination))
+                return true;
+            if (scope is null)
+                return false;
+        }
+    }
 
     /// <summary>
     /// Document default for <see cref="Images.Image.WithRasterDpi"/>: images drawn smaller than their pixels allow are
@@ -547,7 +581,7 @@ internal sealed class PdfDocumentWriter : IDisposable
         if (link.IsInternal)
         {
             b.Write("]/Border[0 0 0]"u8);
-            if (_destinations.TryGetValue(link.Uri, out var destination))
+            if (TryGetDestination(link, out var destination))
             {
                 b.Write("/Dest["u8);
                 b.WriteRef(destination.Page);

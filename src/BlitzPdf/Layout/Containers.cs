@@ -576,7 +576,13 @@ internal sealed class EnsureSpaceElement(Element child, double minHeight) : Cont
     public override SpacePlan Measure(PageContext page, double width, double height)
     {
         var plan = Child.Measure(page, width, height);
-        return plan.Kind == PlanKind.Partial && height < minHeight - 1e-3 && !page.Relaxed ? SpacePlan.Wrap : plan;
+        if (plan.Kind != PlanKind.Partial || page.Relaxed)
+            return plan;
+        if (height < minHeight - 1e-3)
+            return SpacePlan.Wrap;
+        // The part takes at least the height it asked for. Containers draw it with the height reported here: with less
+        // than minHeight it would refuse to be drawn, on this page and on all that follow.
+        return plan.Height < minHeight ? SpacePlan.Partial(plan.Width, Math.Min(minHeight, height)) : plan;
     }
 }
 

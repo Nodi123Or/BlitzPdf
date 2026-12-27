@@ -173,6 +173,12 @@ internal sealed class RowElement(IReadOnlyList<RowItem> items, double spacing) :
                 }
                 kind = PlanKind.Partial;
             }
+            if (items[i].Kind == RowItemKind.Relative && plan.TooWideFor(widths[i]))
+            {
+                page.Diagnostics?.Because(
+                    $"Only {widths[i]:0.##} pt of the width are left for item {i + 1} of the row. Make the items next to it narrower, or give them relative widths.");
+                return SpacePlan.Wrap;
+            }
             maxHeight = Math.Max(maxHeight, plan.Height);
         }
         _partial = kind == PlanKind.Partial;
@@ -218,7 +224,14 @@ internal sealed class RowElement(IReadOnlyList<RowItem> items, double spacing) :
         _complete = complete;
     }
 
-    private sealed record State(bool Complete, bool Partial, bool[]? Done, object?[] Items);
+    private sealed record State(bool Complete, bool Partial, bool[]? Done, object?[] Items)
+    {
+        // The result of the last measurement (Partial) is not progress.
+        public bool Equals(State? other) =>
+            other is not null && Complete == other.Complete && Done.AsSpan().SequenceEqual(other.Done) && Items.AsSpan().SequenceEqual(other.Items);
+
+        public override int GetHashCode() => HashCode.Combine(Complete, Items.Length);
+    }
 
     public override object? Snapshot()
     {
@@ -549,7 +562,13 @@ internal sealed class DynamicElement<TState>(IDynamicComponent<TState> component
         _complete = false;
     }
 
-    private sealed record State(TState Component, bool Complete);
+    private sealed record State(TState Component, bool Complete)
+    {
+        // A component may decide by the page number alone, without changing its state: it counts as progress until it ends.
+        public bool Equals(State? other) => other is not null && Complete && other.Complete;
+
+        public override int GetHashCode() => Complete.GetHashCode();
+    }
 
     public override object? Snapshot() => new State(component.State, _complete);
 

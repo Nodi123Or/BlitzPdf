@@ -1024,7 +1024,7 @@ A PDF document described in code. Data can come from any source (plain C#): The 
 sealed class PdfDocument
 {
     PdfDocument AddPage(Action<Page> compose);  // Adds a page section: content flows across as many pages as needed, and the header and footer repeat on each one.
-    static PdfDocument Merge(IEnumerable<PdfDocument> documents, bool continuousPageNumbers = false);  // One document made of the pages of several, in the given order. Every part keeps its own text style and fonts; metadata and settings are those of the first document.
+    static PdfDocument Merge(IEnumerable<PdfDocument> documents, bool continuousPageNumbers = false);  // One document made of the pages of several, in the given order. Every part keeps its own text style, fonts and section names (a link leads to the section of its own part, or to another part if its own has none with that name); metadata and settings are those of the first document.
     static PdfDocument Merge(params PdfDocument[] documents);
     PdfDocument AddPage(PageSize size, Margins margin, Action<Page> compose);
     void WriteTo(Stream output, CancellationToken cancellationToken = default(CancellationToken));  // Writes the PDF to a stream (the stream is left open).

@@ -398,7 +398,14 @@ internal sealed class OccurrenceElement(Element child, bool skipFirst) : Contain
 
     public override bool IsComplete => _first >= 0 && (Child.IsComplete || !_started);
 
-    private sealed record State(int First, bool Final, bool Started, object? Child);
+    private sealed record State(int First, bool Final, bool Started, object? Child)
+    {
+        // First follows the current page until the content is drawn: that is not progress.
+        public bool Equals(State? other) =>
+            other is not null && Final == other.Final && Started == other.Started && Equals(Child, other.Child);
+
+        public override int GetHashCode() => HashCode.Combine(Final, Started, Child);
+    }
 
     public override object? Snapshot() => new State(_first, _final, _started, Child.Snapshot());
 
@@ -569,9 +576,9 @@ internal sealed class SectionElement(Element child, string name) : ContainerElem
     {
         if (!context.IsDryRun)
         {
-            context.Page.State.MarkSection(name, context.Page.PageIndex, context.Page.PageNumber);
+            context.Page.State.MarkSection(context.Page.Scope, name, context.Page.PageIndex, context.Page.PageNumber);
             if (context.PdfPage is { } page)
-                context.Document.AddDestination(name, page, context.PageHeight - context.ToPage(x, y, 0, 0).Y);
+                context.Document.AddDestination(name, page, context.PageHeight - context.ToPage(x, y, 0, 0).Y, context.Page.Scope);
         }
         Child.Draw(context, x, y, width, height);
     }

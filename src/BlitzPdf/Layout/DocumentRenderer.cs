@@ -28,6 +28,9 @@ internal sealed class PageTemplate
     /// <summary>Page numbers start at 1 again with this section, and totals count up to the next restart.</summary>
     public bool RestartPageNumbers { get; init; }
 
+    /// <summary>The merged document these pages come from; null = not merged.</summary>
+    public SectionScope? Scope { get; init; }
+
     public Element? Header { get; init; }
     public required Element Content { get; init; }
     public Element? Footer { get; init; }
@@ -47,6 +50,9 @@ internal static class DocumentRenderer
 {
     /// <summary>How many consecutive pages without progress are tolerated before failing.</summary>
     private const int MaxStalledPages = 3;
+
+    /// <summary>One page in this many is checked for progress (comparing the state of the content costs a little).</summary>
+    private const int ProgressCheckInterval = 32;
 
     public static void Render(PdfDocumentWriter writer, IReadOnlyList<PageTemplate> sections, List<TextTrace>? trace = null, DocumentState? state = null,
         CancellationToken cancellationToken = default)
@@ -71,7 +77,9 @@ internal static class DocumentRenderer
                 groupStart = pages.Count;
             }
             var stalled = 0;
+            var unchanged = 0; // pages in a row that said something fits but drew nothing new
             var first = true;
+            pageContext.Scope = section.Scope;
             while (first || !section.Content.IsComplete)
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -117,7 +125,17 @@ internal static class DocumentRenderer
                 BeginPage(canvas, section, size, background: false);
                 // The content gets the whole space (page-level AlignMiddle/Background).
                 if (!plan.IsWrap)
+                {
+                    var check = unchanged > 0 || (pages.Count - sectionStart + 1) % ProgressCheckInterval == 0;
+                    var before = check ? section.Content.Snapshot() : null;
                     section.Content.Draw(context, x, y, width, height);
+                    // An error in the layout must not add pages until the memory is full.
+                    unchanged = check && !section.Content.IsComplete && Equals(before, section.Content.Snapshot()) ? unchanged + 1 : 0;
+                    if (unchanged >= MaxStalledPages)
+                        throw new LayoutException(
+                            $"The document would never end: page {pageContext.PageNumber} and the ones before it show nothing new of the remaining content " +
+                            $"({width:0.##} × {height:0.##} pt per page). This is an error in BlitzPdf; please report it with the layout.");
+                }
                 canvas.RestoreState();
                 tags?.EndStream(canvas);
                 writer.AddContent(page, canvas);
@@ -155,6 +173,7 @@ internal static class DocumentRenderer
             cancellationToken.ThrowIfCancellationRequested();
             var entry = pages[index];
             var (section, page, size) = (entry.Section, entry.Page, entry.Size);
+            pageContext.Scope = section.Scope;
             pageContext.PageIndex = index;
             pageContext.PageNumber = entry.Number;
             pageContext.TotalPages = entry.Total;

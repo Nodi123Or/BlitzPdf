@@ -59,7 +59,13 @@ internal sealed class TableElement : Element
 {
     private const double Epsilon = 1e-3;
 
+    /// <summary>Columns may be wider than the space by this much: the widths were rounded, and nobody can see it.</summary>
+    private const double WidthTolerance = 0.5;
+
     private readonly TableColumn[] _columns;
+
+    /// <summary>Sum of the constant columns.</summary>
+    private readonly double _constantWidth;
     private readonly Grid _headerRows;
     private readonly Grid _footerRows;
     private readonly Grid _rows;
@@ -143,6 +149,9 @@ internal sealed class TableElement : Element
         if (columns.Count > ushort.MaxValue)
             throw new ArgumentException($"A table can have at most {ushort.MaxValue} columns.", nameof(columns));
         _columns = [.. columns];
+        foreach (var column in _columns)
+            if (!column.IsRelative)
+                _constantWidth += column.Size;
         _header = ElementSource.From(header.Select(c => c.Element).ToArray());
         _footer = ElementSource.From((footer ?? []).Select(c => c.Element).ToArray());
         _body = body;
@@ -183,6 +192,12 @@ internal sealed class TableElement : Element
         if (_nextRow >= _rows.Length)
             return SpacePlan.Full(0, 0);
 
+        if (_constantWidth > width + WidthTolerance)
+        {
+            page.Diagnostics?.Because($"The columns of the table need {_constantWidth:0.##} pt, but only {width:0.##} pt are available. " +
+                "Make them narrower, use relative columns, or put the table in ScaleToFit().");
+            return SpacePlan.Wrap;
+        }
         Prepare(page, width);
         var used = _headerHeight + _footerHeight;
         if (used > height + Epsilon)
@@ -529,7 +544,7 @@ internal sealed class TableElement : Element
     private double CellHeight(PageContext page, Grid grid, int cell)
     {
         var plan = grid.Element(cell).Measure(page, SpanWidth(grid, cell), double.PositiveInfinity);
-        if (plan.Kind != PlanKind.Full)
+        if (plan.Kind != PlanKind.Full || plan.TooWideFor(SpanWidth(grid, cell)))
             throw new LayoutException(
                 $"The content of a table cell does not fit in the width of its column(s): column {grid.Column[cell] + 1}" +
                 (grid.Span[cell] > 1 ? $" to {grid.Column[cell] + grid.Span[cell]}" : "") +
@@ -796,7 +811,14 @@ internal sealed class TableElement : Element
 
     // ---- Returning to an earlier state ----------------------------------------------------------------------
 
-    private sealed record State(int NextRow, List<(int Slot, int End)> Carried, bool[]? Rendered, int From, int To, object?[] Cells);
+    private sealed record State(int NextRow, List<(int Slot, int End)> Carried, bool[]? Rendered, int From, int To, object?[] Cells)
+    {
+        public bool Equals(State? other) =>
+            other is not null && NextRow == other.NextRow && From == other.From && To == other.To && Carried.SequenceEqual(other.Carried) &&
+            Rendered.AsSpan().SequenceEqual(other.Rendered) && Cells.AsSpan().SequenceEqual(other.Cells);
+
+        public override int GetHashCode() => HashCode.Combine(NextRow, From, To);
+    }
 
     /// <summary>The slots whose state can change while rows from <see cref="_nextRow"/> on are drawn: one row, or one group.</summary>
     private (int From, int To) ActiveSlots()

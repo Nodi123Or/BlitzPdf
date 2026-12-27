@@ -37,6 +37,9 @@ Set the styles before the rows. They apply **only** to `Header` and `Row`, not t
 `Columns` defines all columns at once: `"70"` is 70 points, `"*"` a share of the remaining width and `"2.5*"` two and a
 half shares. `ConstantColumn(70)` and `RelativeColumn(2.5)` add a single column.
 
+Constant columns that are together wider than the available space are an error (`LayoutException`), and so is text in a
+`"*"` column for which no width is left. Use relative columns, or put the table in `ScaleToFit()`.
+
 There are no automatic columns. The width of a column would depend on rows that may come hundreds of pages later.
 
 ## Cells with any content

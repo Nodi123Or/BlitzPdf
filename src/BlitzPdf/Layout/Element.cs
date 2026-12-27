@@ -25,6 +25,12 @@ internal readonly record struct SpacePlan(PlanKind Kind, double Width, double He
     public static SpacePlan Partial(double width, double height) => new(PlanKind.Partial, width, height);
 
     public bool IsWrap => Kind == PlanKind.Wrap;
+
+    /// <summary>
+    /// The content was given less than half of the width of a single letter: it would be drawn over its neighbours, or
+    /// outside the page. (Slightly too narrow, such as an icon of 12 pt in 10 pt, is allowed.)
+    /// </summary>
+    public bool TooWideFor(double width) => Height > 0 && Width > 1 && width < Width / 2;
 }
 
 /// <summary>The pages a named section covers (indexes are absolute, numbers are the printed page numbers).</summary>
@@ -34,24 +40,38 @@ internal readonly record struct SectionPages(int FirstIndex, int LastIndex, int 
 internal sealed class DocumentState
 {
     /// <summary>Sections seen so far in this pass.</summary>
-    public Dictionary<string, SectionPages> Sections { get; } = new(StringComparer.Ordinal);
+    public Dictionary<(SectionScope? Scope, string Name), SectionPages> Sections { get; } = [];
 
     /// <summary>Sections of the previous layout pass (a document that prints section page numbers is laid out twice).</summary>
-    public Dictionary<string, SectionPages>? KnownSections { get; set; }
+    public Dictionary<(SectionScope? Scope, string Name), SectionPages>? KnownSections { get; set; }
 
     /// <summary>Some text prints the pages of a section, so the page numbers must be known before the final pass.</summary>
     public bool UsesSectionPages { get; set; }
 
     public Dictionary<string, List<ContentPosition>> Positions { get; } = new(StringComparer.Ordinal);
 
-    public bool TryGetSection(string name, out SectionPages pages) =>
-        KnownSections is { } known && known.TryGetValue(name, out pages) || Sections.TryGetValue(name, out pages);
-
-    public void MarkSection(string name, int pageIndex, int pageNumber)
+    /// <summary>The section with this name in the document of <paramref name="scope"/>, else in the ones around it.</summary>
+    public bool TryGetSection(SectionScope? scope, string name, out SectionPages pages)
     {
-        Sections[name] = Sections.TryGetValue(name, out var s)
-            ? s with { LastIndex = Math.Max(s.LastIndex, pageIndex), LastNumber = pageIndex >= s.LastIndex ? pageNumber : s.LastNumber }
-            : new SectionPages(pageIndex, pageIndex, pageNumber, pageNumber);
+        for (; ; scope = scope.Parent)
+        {
+            if (KnownSections is { } known && known.TryGetValue((scope, name), out pages) || Sections.TryGetValue((scope, name), out pages))
+                return true;
+            if (scope is null)
+                return false;
+        }
+    }
+
+    public void MarkSection(SectionScope? scope, string name, int pageIndex, int pageNumber)
+    {
+        for (; ; scope = scope.Parent)
+        {
+            Sections[(scope, name)] = Sections.TryGetValue((scope, name), out var s)
+                ? s with { LastIndex = Math.Max(s.LastIndex, pageIndex), LastNumber = pageIndex >= s.LastIndex ? pageNumber : s.LastNumber }
+                : new SectionPages(pageIndex, pageIndex, pageNumber, pageNumber);
+            if (scope is null)
+                return;
+        }
     }
 }
 
@@ -84,6 +104,9 @@ internal sealed class PageContext
 
     public DocumentState State { get; set; } = new();
 
+    /// <summary>The merged document the current page comes from (see <see cref="SectionScope"/>); null = not merged.</summary>
+    public SectionScope? Scope { get; set; }
+
     /// <summary>The content being measured or drawn reads from right to left (<c>Box.ContentFromRightToLeft</c>).</summary>
     public bool RightToLeft { get; set; }
 }
@@ -92,19 +115,24 @@ internal sealed class PageContext
 internal sealed class LayoutDiagnostics
 {
     private readonly List<(Element Element, double Width, double Height)> _wrapped = [];
+    private string? _reason;
 
     public void Wrapped(Element element, double width, double height) => _wrapped.Add((element, width, height));
+
+    /// <summary>Why an element does not fit, when it is not simply too high (the first reason is kept).</summary>
+    public void Because(string reason) => _reason ??= reason;
 
     /// <summary>The path to the innermost element that did not fit, with the space it was offered.</summary>
     public string Describe()
     {
+        var reason = _reason is null ? "" : $" {_reason}";
         if (_wrapped.Count == 0)
-            return "";
+            return reason;
         // Elements are reported innermost first (a container reports its child after measuring it).
         var (element, width, height) = _wrapped[0];
         var path = string.Join(" > ", _wrapped.AsEnumerable().Reverse().Select(w => w.Element.Describe()).Where(n => n.Length > 0));
         var space = double.IsInfinity(height) ? $"{width:0.##} pt wide" : $"{width:0.##} × {height:0.##} pt";
-        return $" Element that does not fit: {element.Describe()} (offered {space}). Path: {path}.";
+        return $" Element that does not fit: {element.Describe()} (offered {space}).{reason} Path: {path}.";
     }
 }
 
@@ -191,7 +219,7 @@ internal sealed class DrawContext(ContentStream canvas, PdfDocumentWriter docume
             return;
         if (HasTransform)
             (x, y, width, height) = ToPage(x, y, width, height);
-        Links.Add(new PdfLink(x, PageHeight - y - height, width, height, uri) { IsInternal = isInternal });
+        Links.Add(new PdfLink(x, PageHeight - y - height, width, height, uri) { IsInternal = isInternal, Scope = isInternal ? Page.Scope : null });
         if (Document.Tags is { } tags && PdfPage is { } page && ReferenceEquals(Links, page.Links))
             tags.AddLink(page, Links.Count - 1, uri);
     }
@@ -291,6 +319,8 @@ internal abstract class Element
     /// <summary>
     /// The drawing state (what <see cref="Draw"/> advanced), to return to with <see cref="Rollback"/> after a trial
     /// run. Elements with their own state override both; null = the initial state of an element without children.
+    /// Two states are equal (<see cref="object.Equals(object)"/>) when nothing was drawn between them: the renderer
+    /// finds pages without progress with it.
     /// </summary>
     public virtual object? Snapshot() => _drawnOnce ? DrawnState : null;
 

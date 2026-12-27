@@ -4,11 +4,13 @@ using BlitzPdf.Images;
 using BlitzPdf.Layout;
 using BlitzPdf.Pdf;
 using BlitzPdf.Samples;
+using BlitzPdf.Tests.Infrastructure;
 using BlitzPdf.Text;
 
 namespace BlitzPdf.Tests.Performance;
 
 /// <summary>The fast paths of layout and writing must give the same result as the plain code they replace.</summary>
+[Collection(nameof(SoloTests))]
 public sealed class FastPathTests
 {
     private static readonly TextStyle Style = TextStyle.Default.WithSize(10);
@@ -214,7 +216,9 @@ public sealed class FastPathTests
     [Fact]
     public void Equal_png_files_are_decoded_once_and_different_ones_separately()
     {
-        var bytes = SampleImages.Logo();
+        // An image that no other test uses: it gets the newest of the few places in the cache, and the next image cannot
+        // take that place. (One that is already there could be the oldest entry, which the next image replaces.)
+        var bytes = TestPng.Encode(new TestPng.Spec(2, 8, Size: 40) { Pixel = q => [q, 17, 93] });
         var copy = (byte[])bytes.Clone();
         var first = Image.FromBytes(bytes).Prepare();
         var second = Image.FromBytes(copy).Prepare();

@@ -200,7 +200,7 @@ internal static class LineBreaker
                 {
                     var hasWords = lastBreak >= start;
                     var wordStart = hasWords ? lastBreak + 1 : start;
-                    var tooLongWord = WordLength(paragraph, wordStart) > maxWidth && i - wordStart > 1;
+                    var tooLongWord = i - wordStart > 1 && IsLongerThan(paragraph, wordStart, maxWidth);
                     if (hasWords && !tooLongWord)
                     {
                         end = lastBreak + 1;
@@ -319,9 +319,10 @@ internal static class LineBreaker
     /// <summary>
     /// Word length for the "word too long" decision:
     /// glyphs are summed from the start of the word, stopping AT the glyph after which there is a break opportunity
-    /// (hyphen, '/', the last character of the text) or at a space/newline, without counting it.
+    /// (hyphen, '/', the last character of the text) or at a space/newline, without counting it. The sum ends as soon as
+    /// it is over the limit: this is asked for every line of a word that is many lines long.
     /// </summary>
-    private static double WordLength(ShapedParagraph p, int from)
+    private static bool IsLongerThan(ShapedParagraph p, int from, double limit)
     {
         var g = p.Glyphs;
         var count = p.Count;
@@ -331,8 +332,10 @@ internal static class LineBreaker
             if ((g[i].Flags & (GlyphFlags.Space | GlyphFlags.Newline | GlyphFlags.BreakAfter)) != 0 || i == count - 1)
                 break;
             length += p.Advance(i);
+            if (length > limit)
+                return true;
         }
-        return length;
+        return false;
     }
 
     private static TextLine MakeLine(ShapedParagraph p, int start, int end, bool hard)

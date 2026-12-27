@@ -16,6 +16,7 @@ namespace BlitzPdf.Tests.Performance;
 /// Guards for the performance optimizations: the byte-identity tests ensure the output
 /// stays the same, while these check that the savings do not silently disappear (and broke nothing along the way).
 /// </summary>
+[Collection(nameof(SoloTests))]
 public sealed class PerformanceTests
 {
     private static List<SampleShop> Shops() =>

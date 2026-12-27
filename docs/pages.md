@@ -326,6 +326,9 @@ static PdfDocument Part(string title)
 - With `continuousPageNumbers: true`, the pages are numbered through the whole result. Without it (the default, also
   for `Merge(a, b, c)`), every part keeps its own numbers and its own total.
 - Every part keeps its text style and fonts. The metadata and settings are those of the first document.
+- Every part keeps its [sections](advanced-layout.md#sections-and-links-inside-the-document), also when several parts use the same names: a link or a section
+  page number leads to the section of its own part. A name that the own part does not have is looked for in the others,
+  so a table of contents can link to the parts that follow.
 - The parts are not changed and can still be saved on their own.
 
 To merge PDF **files**, see [Existing PDF files](operations.md).

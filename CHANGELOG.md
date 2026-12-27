@@ -31,9 +31,17 @@
   (`ResourceLimits`). Before, the limit for an image was 268 million pixels, and there was none for a PDF.
 - **An Excel file may not unpack to more than 256 MB**, and the table made from a sheet may not take more than that
   (`ResourceLimits.MaxDecodedXlsxBytes`). Before, there was no limit.
+- **A table whose constant columns are wider than the space is an error** (`LayoutException` with both widths). Before,
+  the columns on the right were cut off at the edge of the page. The same holds for text in a relative column, or in a
+  `Relative` item of a row, that gets almost no width because the others take it all.
+- **Merged documents keep their own sections.** When several documents of `PdfDocument.Merge` use the same section name,
+  a link and a section page number lead to the section of their own document. Before, they led to the first one.
 
 ### Fixes
 
+- `EnsureSpace` inside a table could add pages forever when its content used less than the requested space.
+  In addition, a layout that adds pages without showing anything new now ends with a `LayoutException`.
+- Long text without spaces (Base64, logs) no longer takes quadratic time.
 - `RegisterSystemFonts` and `RegisterDirectory` skip fonts without outlines, such as Noto Color Emoji on Linux. Before,
   one such file ended the registration with a `FontFormatException`.
 - `PdfDocument.Save`, `SaveImages` and `SaveSvg` replace an existing file only after the new one is complete. Before, an

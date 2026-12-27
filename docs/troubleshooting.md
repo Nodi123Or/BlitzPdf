@@ -31,7 +31,8 @@ A `LayoutException` has one of these reasons:
 | An image in a box with a fixed height | `Image(image, ImageFit.Area)` |
 | `ShowEntire()` around content that is higher than a page | `KeepTogether()`, which splits content that cannot fit on any page. |
 | A header or footer that leaves no space | Make it smaller. |
-| Constant widths that add up to more than the page | Use relative widths. |
+| Constant widths, in a row or a table, that add up to more than the page | Use relative widths. The message has both widths for a table. |
+| A `Relative` item or a `"*"` column that gets no width, because the others take it all | Make the others narrower, or relative too. |
 | One item that cannot be split, such as an image or a chart, and is higher than a page | Make it smaller, or use `ScaleToFit()`. |
 
 A row, a table and a box with `KeepTogether()` are not among the reasons: they continue on the next page.
