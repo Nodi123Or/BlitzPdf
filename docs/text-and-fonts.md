@@ -219,7 +219,7 @@ container.Background("#1F4E79").Padding(10).TextStyle(s => s.WithColor(Color.Whi
 
 ## Line breaks
 
-- `\n` starts a new line.
+- `\n` starts a new line. So do `\r\n`, `\r` and the other line separators of Unicode, such as `U+2028`.
 - Lines break at spaces, after hyphens between letters, and after `/`, `?` and `!`. A word that is wider than the line
   is broken between characters.
 - A non-breaking space (`\u00A0`) keeps two words together, for example `10\u00A0kg`.

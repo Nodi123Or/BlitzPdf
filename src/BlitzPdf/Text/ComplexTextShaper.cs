@@ -22,7 +22,7 @@ internal sealed class ComplexGlyphs
     /// <summary>Index in <see cref="Text"/> of the first character each glyph came from.</summary>
     public required int[] Clusters { get; init; }
 
-    /// <summary>The text of the paragraph ('\r' removed, tabs as spaces, U+FFFC for an element in the line).</summary>
+    /// <summary>The text of the paragraph (every line break as '\n', tabs as spaces, U+FFFC for an element in the line).</summary>
     public required string Text { get; init; }
 
     /// <summary>The base direction of the (first) paragraph is right to left.</summary>
@@ -74,9 +74,14 @@ internal static class ComplexTextShaper
             }
             else
             {
-                foreach (var c in spans[s].Text)
-                    if (c != '\r')
-                        text[n++] = c == '\t' ? ' ' : c;
+                var part = spans[s].Text;
+                for (var i = 0; i < part.Length; i++)
+                {
+                    var c = part[i];
+                    if (c == '\r' && TextShaper.NextCharacter(spans, s, i) == '\n')
+                        continue;
+                    text[n++] = c == '\t' ? ' ' : TextShaper.IsLineBreak(c) ? '\n' : c;
+                }
             }
             spanEnds[s] = n;
         }

@@ -280,12 +280,25 @@ internal sealed class RowElement(IReadOnlyList<RowItem> items, double spacing) :
                 continue;
             var plan = items[i].Element.Measure(page, Math.Max(0, remaining), height);
             if (plan.IsWrap)
+            {
+                if (page.Diagnostics is { } diagnostics)
+                {
+                    // Too narrow, or only too high? Then it does not fit with any height either.
+                    if (items[i].Element.Measure(page, Math.Max(0, remaining), double.PositiveInfinity).IsWrap)
+                        diagnostics.Because($"Only {Math.Max(0, remaining):0.##} pt of the width are left for item {i + 1} of the row.");
+                    diagnostics.Wrapped(items[i].Element, Math.Max(0, remaining), height);
+                }
                 return null;
+            }
             widths[i] = plan.Width;
             remaining -= plan.Width;
         }
         if (remaining < -1e-3)
+        {
+            page.Diagnostics?.Because($"The items of the row need {width - remaining:0.##} pt, but only {width:0.##} pt are available. " +
+                "Make them narrower, or use Relative items.");
             return null;
+        }
         for (var i = 0; i < items.Count; i++)
             if (items[i].Kind == RowItemKind.Relative)
                 widths[i] = relativeTotal > 0 ? Math.Max(0, remaining) * items[i].Size / relativeTotal : 0;

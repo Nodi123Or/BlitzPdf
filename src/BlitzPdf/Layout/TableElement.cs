@@ -545,11 +545,18 @@ internal sealed class TableElement : Element
     {
         var plan = grid.Element(cell).Measure(page, SpanWidth(grid, cell), double.PositiveInfinity);
         if (plan.Kind != PlanKind.Full || plan.TooWideFor(SpanWidth(grid, cell)))
+        {
+            // Measured once more to learn why.
+            var outer = page.Diagnostics;
+            var diagnostics = page.Diagnostics = new LayoutDiagnostics();
+            grid.Element(cell).Measure(page, SpanWidth(grid, cell), double.PositiveInfinity);
+            page.Diagnostics = outer;
             throw new LayoutException(
                 $"The content of a table cell does not fit in the width of its column(s): column {grid.Column[cell] + 1}" +
                 (grid.Span[cell] > 1 ? $" to {grid.Column[cell] + grid.Span[cell]}" : "") +
                 $", {SpanWidth(grid, cell):0.##} pt wide, page {page.PageNumber}. Content: {grid.Element(cell).Describe()}. " +
-                "Make the column wider or the content narrower.");
+                (diagnostics.Reason is { } reason ? reason + " " : "") + "Make the column wider or the content narrower.");
+        }
         return plan.Height;
     }
 

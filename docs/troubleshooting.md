@@ -31,7 +31,7 @@ A `LayoutException` has one of these reasons:
 | An image in a box with a fixed height | `Image(image, ImageFit.Area)` |
 | `ShowEntire()` around content that is higher than a page | `KeepTogether()`, which splits content that cannot fit on any page. |
 | A header or footer that leaves no space | Make it smaller. |
-| Constant widths, in a row or a table, that add up to more than the page | Use relative widths. The message has both widths for a table. |
+| Constant widths, in a row or a table, that add up to more than the page | Use relative widths. The message has both widths. |
 | A `Relative` item or a `"*"` column that gets no width, because the others take it all | Make the others narrower, or relative too. |
 | One item that cannot be split, such as an image or a chart, and is higher than a page | Make it smaller, or use `ScaleToFit()`. |
 
@@ -42,7 +42,8 @@ The message says what did not fit and where it is:
 <!-- snippet kind=none -->
 ```text
 Content does not fit on an empty page (160 × 160 pt), page 1. Element that does not fit: Row (offered
-160 × 160 pt). Path: "totals" > Row.
+160 × 160 pt). The items of the row need 200 pt, but only 160 pt are available. Make them narrower, or use
+Relative items. Path: Column > "totals" > Row.
 ```
 
 A name in quotes comes from `DebugPointer("totals")`; see
@@ -56,7 +57,8 @@ Content does not fit in the fixed height of 30 pt (width 180 pt), page 1. Use Mi
 or MaxHeight to let the content continue on the next page. Box: "totals".
 
 The content of a table cell does not fit in the width of its column(s): column 2, 80 pt wide, page 1. Content:
-FixedHeight. Make the column wider or the content narrower. Box: "prices".
+FixedHeight. The box needs a width of 300 pt, but only 80 pt are available. Make the column wider or the
+content narrower. Box: "prices".
 ```
 
 ## Common mistakes

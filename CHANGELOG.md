@@ -42,6 +42,13 @@
 - `EnsureSpace` inside a table could add pages forever when its content used less than the requested space.
   In addition, a layout that adds pages without showing anything new now ends with a `LayoutException`.
 - Long text without spaces (Base64, logs) no longer takes quadratic time.
+- An SVG graphic that is much larger inside than on the page (a `viewBox` of thousands of units, common for icons) had a
+  wrong size or was empty, because its scale was rounded to three decimals.
+- `U+2028`, `U+2029`, `U+0085`, a vertical tab, a form feed and a single carriage return start a new line. Before, they
+  were drawn as a missing character or joined the two lines.
+- Layout errors say when the width is the reason, with the width that is needed and the one that is available, also for
+  rows, boxes with `Width`, padding, margins and the content of table cells. Errors of the header or footer say which of
+  the two it is, and on which page. The path starts at the content of the page.
 - `RegisterSystemFonts` and `RegisterDirectory` skip fonts without outlines, such as Noto Color Emoji on Linux. Before,
   one such file ended the registration with a `FontFormatException`.
 - `PdfDocument.Save`, `SaveImages` and `SaveSvg` replace an existing file only after the new one is complete. Before, an

@@ -122,6 +122,11 @@ internal sealed class LayoutDiagnostics
     /// <summary>Why an element does not fit, when it is not simply too high (the first reason is kept).</summary>
     public void Because(string reason) => _reason ??= reason;
 
+    public void TooWide(string what, double needed, double available) =>
+        Because($"{what} needs a width of {needed:0.##} pt, but only {available:0.##} pt are available.");
+
+    public string? Reason => _reason;
+
     /// <summary>The path to the innermost element that did not fit, with the space it was offered.</summary>
     public string Describe()
     {

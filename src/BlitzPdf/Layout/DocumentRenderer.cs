@@ -150,6 +150,7 @@ internal static class DocumentRenderer
                         // Measured once more, this time recording which element says that it does not fit.
                         var diagnostics = pageContext.Diagnostics = new LayoutDiagnostics();
                         section.Content.Measure(pageContext, width, height);
+                        diagnostics.Wrapped(section.Content, width, height);
                         throw new LayoutException(
                             $"Content does not fit on an empty page ({width:0.##} × {height:0.##} pt), page {pageContext.PageNumber - MaxStalledPages + 1}.{diagnostics.Describe()}");
                     }
@@ -297,19 +298,26 @@ internal static class DocumentRenderer
     {
         var width = size.Width - section.MarginLeft - section.MarginRight;
         var height = size.Height - section.MarginTop - section.MarginBottom;
-        var headerHeight = MeasureFixed(section.Header, page, width, height);
-        var footerHeight = MeasureFixed(section.Footer, page, width, height);
+        var headerHeight = MeasureFixed(section.Header, "header", page, width, height);
+        var footerHeight = MeasureFixed(section.Footer, "footer", page, width, height);
         return (section.MarginLeft, section.MarginTop + headerHeight, width, Math.Max(0, height - headerHeight - footerHeight));
     }
 
-    private static double MeasureFixed(Element? element, PageContext page, double width, double height)
+    private static double MeasureFixed(Element? element, string what, PageContext page, double width, double height)
     {
         if (element is null)
             return 0;
         element.Reset();
         var plan = element.Measure(page, width, height);
         if (plan.Kind != PlanKind.Full)
-            throw new LayoutException("Header/footer does not fit on the page.");
+        {
+            var diagnostics = page.Diagnostics = new LayoutDiagnostics();
+            element.Measure(page, width, height);
+            page.Diagnostics = null;
+            diagnostics.Wrapped(element, width, height);
+            throw new LayoutException(
+                $"The {what} does not fit on page {page.PageNumber}, which has {width:0.##} × {height:0.##} pt inside its margins.{diagnostics.Describe()}");
+        }
         return plan.Height;
     }
 }

@@ -321,7 +321,7 @@ public sealed class ChartTests
         var (pdf, trace) = Render(Document(c => c.Width(200).Chart(chart => chart.Column(items, x => x.Item1, x => x.Item2))));
         var shown = trace.Count(t => t.Text.StartsWith("Category number", StringComparison.Ordinal));
         Assert.InRange(shown, 2, 59);
-        Assert.Contains("0.707 -0.707 0.707 0.707", AllText(pdf)); // labels turned by 45°
+        Assert.Contains("0.707107 -0.707107 0.707107 0.707107", AllText(pdf)); // labels turned by 45°
     }
 
     [Fact]

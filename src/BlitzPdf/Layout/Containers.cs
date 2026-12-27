@@ -19,6 +19,8 @@ internal sealed class PaddingElement(Element child, double top, double right, do
     {
         var innerWidth = width - left - right;
         var innerHeight = height - top - bottom;
+        if (innerWidth < 0)
+            page.Diagnostics?.TooWide("The padding", left + right, width);
         if (innerWidth < 0 || innerHeight < 0)
             return SpacePlan.Wrap;
 
@@ -189,6 +191,8 @@ internal sealed class BoxElement(Element child, BoxEdges edges, Color? backgroun
         var e = edges;
         if (margin)
         {
+            if (width < e.ML + e.MR)
+                page.Diagnostics?.TooWide("The margin", e.ML + e.MR, width);
             width = width - e.ML - e.MR;
             height = height - e.MT - e.MB;
             if (width < 0 || height < 0)
@@ -196,6 +200,8 @@ internal sealed class BoxElement(Element child, BoxEdges edges, Color? backgroun
         }
         if (padding)
         {
+            if (width < e.PL + e.PR)
+                page.Diagnostics?.TooWide("The padding", e.PL + e.PR, width);
             width = width - e.PL - e.PR;
             height = height - e.PT - e.PB;
             if (width < 0 || height < 0)
@@ -473,7 +479,13 @@ internal class ConstrainedElement(Element child) : ContainerElement(child)
     public override SpacePlan Measure(PageContext page, double width, double height)
     {
         if (MinWidth > width + 1e-3 || MinHeight > height + 1e-3)
+        {
+            if (MinWidth > width + 1e-3)
+                page.Diagnostics?.TooWide("The box", MinWidth.Value, width);
+            else
+                page.Diagnostics?.Because($"The box needs a height of {MinHeight:0.##} pt, but only {height:0.##} pt are available.");
             return SpacePlan.Wrap;
+        }
 
         var plan = Child.Measure(page, Math.Min(width, MaxWidth ?? width), Math.Min(height, MaxHeight ?? height));
         if (FixedHeight && plan.Kind != PlanKind.Full && !(MinWidth > width))

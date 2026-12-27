@@ -108,6 +108,31 @@ internal sealed class ByteBuffer : IBufferWriter<byte>, IDisposable
             _length += written;
     }
 
+    /// <summary>
+    /// A number that others are multiplied with: below 1 it is written with six significant digits (at most ten
+    /// decimals) instead of three decimals, which would make 0.0025 to 0.003 and 0.0004 to 0.
+    /// </summary>
+    public void WriteFactor(double value)
+    {
+        var thousandths = value * 1000.0;
+        var size = Math.Abs(value);
+        if (!(size < 1) || thousandths == Math.Truncate(thousandths))
+        {
+            WriteReal(value);
+            return;
+        }
+        var decimals = 6;
+        for (var limit = 0.1; size < limit && decimals < 10; limit /= 10)
+            decimals++;
+        Ensure(24);
+        Utf8Formatter.TryFormat(value, _buffer.AsSpan(_length), out var written, new StandardFormat('F', (byte)decimals));
+        var text = _buffer.AsSpan(_length, written).TrimEnd((byte)'0').TrimEnd((byte)'.');
+        if (text.Length == 0 || text.SequenceEqual("-0"u8) || text.SequenceEqual("-"u8))
+            WriteReal(0);
+        else
+            _length += text.Length;
+    }
+
     /// <summary>The most bytes <see cref="FormatReal"/> writes.</summary>
     internal const int MaxRealLength = 16;
 

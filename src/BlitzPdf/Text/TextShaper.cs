@@ -78,10 +78,10 @@ internal static class TextShaper
                 }
                 if (char.IsHighSurrogate(c) && i + 1 < text.Length && char.IsLowSurrogate(text[i + 1]))
                     cp = char.ConvertToUtf32(c, text[++i]);
-                if (c == '\r')
-                    continue;
+                if (c == '\r' && NextCharacter(spans, s, i) == '\n')
+                    continue; // CR LF is one line break, also when the parts of the text meet between the two
 
-                if (c == '\n')
+                if (IsLineBreak(c))
                 {
                     run ??= StartRun(primary);
                     glyphs[count++] = new ShapedGlyph { Glyph = 0, CodePoint = '\n', Flags = GlyphFlags.Newline };
@@ -185,6 +185,23 @@ internal static class TextShaper
         }
         runs.Clear(); // do not keep fonts and styles alive
         return result;
+    }
+
+    /// <summary>
+    /// Characters that always end a line (UAX #14, classes BK, CR, LF and NL): LF, CR, vertical tab, form feed, NEL and
+    /// the line and paragraph separators.
+    /// </summary>
+    internal static bool IsLineBreak(char c) => c is >= '\n' and <= '\r' or '\u0085' or '\u2028' or '\u2029';
+
+    /// <summary>The character after position <paramref name="index"/> of a part, or the first one of the next part; '\0' = none.</summary>
+    internal static char NextCharacter(ReadOnlySpan<TextSpan> spans, int part, int index)
+    {
+        if (index + 1 < spans[part].Text.Length)
+            return spans[part].Text[index + 1];
+        for (var s = part + 1; s < spans.Length && spans[s].Inline is null; s++)
+            if (spans[s].Text.Length > 0)
+                return spans[s].Text[0];
+        return '\0';
     }
 
     private static ShapedParagraph Complex(ReadOnlySpan<TextSpan> spans, FontLibrary library, List<GlyphRun> runs)
