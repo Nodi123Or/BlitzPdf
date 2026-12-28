@@ -382,5 +382,5 @@ internal static class StreamFilters
 /// A stream unpacks to more than allowed. Unlike damage, which is worked around where possible, this ends the operation:
 /// a result without the object would be silently incomplete, and trying another way would unpack the data again.
 /// </summary>
-internal sealed class DecodedSizeException() : PdfOperationException(
-    $"The PDF unpacks to more data than allowed ({ResourceLimits.MaxDecodedPdfBytes} bytes, ResourceLimits.MaxDecodedPdfBytes).");
+internal sealed class DecodedSizeException(string? message = null) : PdfOperationException(
+    message ?? $"The PDF unpacks to more data than allowed ({ResourceLimits.MaxDecodedPdfBytes} bytes, ResourceLimits.MaxDecodedPdfBytes).");

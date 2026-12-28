@@ -354,14 +354,18 @@ internal abstract class ContainerElement(Element child) : Element
 
     public override SpacePlan Measure(PageContext page, double width, double height)
     {
+        StackGuard.Check();
         var plan = Child.Measure(page, width, height);
         if (plan.IsWrap)
             page.Diagnostics?.Wrapped(Child, width, height);
         return plan;
     }
 
-    public override void Draw(DrawContext context, double x, double y, double width, double height) =>
+    public override void Draw(DrawContext context, double x, double y, double width, double height)
+    {
+        StackGuard.Check();
         Child.Draw(context, x, y, width, height);
+    }
 
     public override void Reset() => Child.Reset();
 

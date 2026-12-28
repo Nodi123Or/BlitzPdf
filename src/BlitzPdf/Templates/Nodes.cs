@@ -106,6 +106,7 @@ internal abstract class Node(SourceLocation location)
     /// <summary>Children in order; &lt;let&gt; introduces a variable for the following siblings.</summary>
     public static void EmitAll(Node[] nodes, Emitter emitter, Scope? scope, RenderContext ctx)
     {
+        StackGuard.Check();
         foreach (var node in nodes)
         {
             try

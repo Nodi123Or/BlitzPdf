@@ -1,5 +1,38 @@
 # Changelog
 
+## 0.1.1
+
+The first release that is not a preview: `dotnet add package BlitzPdf` finds it without `--prerelease`. Filling in forms and
+digital signatures are still experimental, as described under 0.1.0-beta.
+
+This version makes BlitzPdf safer with files from other people. **Update if your application loads SVG images, PDF
+files, fonts, JPEG images or templates that it did not make itself.** Documents made with 0.1.0-beta look the same.
+
+### Security
+
+- A small SVG, PDF, JPEG or font file made for that purpose could keep the processor busy for minutes or fill the
+  memory. Such a file is now refused, or drawn, within seconds.
+- Content or a template expression that was nested hundreds of levels deep ended the whole process with a stack
+  overflow. Now it is a `LayoutException` or a `TemplateException`.
+- The live preview answers only requests from the same computer. On Windows, others in the network could open the
+  document.
+- On Linux and macOS, only the owner can read the temporary file while `Save` replaces an existing file.
+
+### Changes in behaviour
+
+- **An SVG may have at most 1 million elements** after its references (`<use>`, markers, patterns, clip paths) are
+  followed. More is an `ImageFormatException`. Change the limit with the new `ResourceLimits.MaxSvgElements`.
+- **An image in an SVG file must be in the folder of the SVG or below it.** `SvgImage.FromFile` no longer reads
+  `<image href="../photo.png">`; such an image is left out, like one that does not exist.
+- **A line with more than 2 million dashes on a page is drawn solid** when a page is exported as an image.
+
+### Fixes
+
+- SVG images with thousands of CSS classes, or with a gradient, pattern or clip path used by many shapes, load several
+  times faster.
+- Control characters in the title, author and other properties no longer make the XMP metadata of a PDF/A document
+  invalid.
+
 ## 0.1.0-beta
 
 **Experimental:** filling in forms and digital signatures. They work and are tested, but details may still change until

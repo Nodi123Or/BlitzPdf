@@ -19,6 +19,7 @@ internal sealed class SvgParser
 
     private readonly Dictionary<string, XElement> _ids = new(StringComparer.Ordinal);
     private readonly SvgCss _css = new();
+    private readonly SvgBudget _budget = new();
     private readonly Dictionary<XElement, SvgStyle> _styles = [];
     private readonly HashSet<XElement> _useStack = [];
     private readonly string? _baseDirectory;
@@ -45,7 +46,7 @@ internal sealed class SvgParser
                 IgnoreProcessingInstructions = true,
                 MaxCharactersFromEntities = 0,
             };
-            using var xml = XmlReader.Create(reader, settings);
+            using var xml = new ShallowXmlReader(XmlReader.Create(reader, settings));
             document = XDocument.Load(xml, LoadOptions.PreserveWhitespace);
         }
         catch (XmlException e)
@@ -112,7 +113,7 @@ internal sealed class SvgParser
         if (!_css.IsEmpty)
         {
             var classes = (Attr(e, "class") ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-            foreach (var (name, value) in _css.For(e.Name.LocalName, Attr(e, "id"), classes))
+            foreach (var (name, value) in _css.For(e.Name.LocalName, Attr(e, "id"), classes, _budget))
                 style = style.Apply(name, value, parent);
         }
         if (Attr(e, "style") is { } inline)
@@ -134,8 +135,10 @@ internal sealed class SvgParser
 
     private SvgNode? Element(XElement e, SvgStyle parentStyle, double parentOpacity, Viewport viewport, int depth)
     {
+        _budget.Charge(e);
         if (depth > MaxDepth)
             return null;
+        SvgBudget.CheckStack();
         var name = e.Name.LocalName;
         if (name is "defs" or "clipPath" or "linearGradient" or "radialGradient" or "pattern" or "mask" or "marker" or "symbol"
             or "style" or "title" or "desc" or "metadata" or "script" or "foreignObject" or "filter" or "font" or "font-face"
@@ -164,15 +167,26 @@ internal sealed class SvgParser
         return node;
     }
 
+    private readonly Dictionary<(XElement Element, Viewport Viewport, int Depth), SvgClip?> _clips = [];
+
+    /// <summary>The clip path of a style; made once for all elements that use it.</summary>
     private SvgClip? ClipOf(SvgStyle style, Viewport viewport, int depth = 0)
     {
         if (style.ClipPath is not { } id || !_ids.TryGetValue(id, out var element) || element.Name.LocalName != "clipPath" || depth > 8)
             return null;
+        if (!_clips.TryGetValue((element, viewport, depth), out var clip))
+            _clips[(element, viewport, depth)] = clip = Clip(element, viewport, depth);
+        return clip;
+    }
+
+    private SvgClip Clip(XElement element, Viewport viewport, int depth)
+    {
         var clipStyle = StyleOf(element, SvgStyle.Initial);
         var path = new SvgPath();
         var evenOdd = false;
         foreach (var child in element.Elements())
         {
+            _budget.Charge(child);
             var childStyle = StyleOf(child, clipStyle);
             if (!childStyle.Display || !childStyle.Visible)
                 continue;
@@ -229,6 +243,7 @@ internal sealed class SvgParser
         var group = new SvgGroup { Transform = transform, Clip = ClipOf(style, viewport) };
         foreach (var child in e.Elements())
         {
+            _budget.Charge(child);
             if (Attr(child, "requiredExtensions") is { Length: > 0 } || Attr(child, "systemLanguage") is { Length: > 0 } language && !language.Split(',').Any(l => l.Trim().StartsWith("en", StringComparison.OrdinalIgnoreCase)))
                 continue;
             if (Element(child, style, opacity, viewport, depth + 1) is { } node)
@@ -304,6 +319,18 @@ internal sealed class SvgParser
 
     // ---- Shapes --------------------------------------------------------------------------------------
 
+    /// <summary>Paths are read once, however often they are used (nothing changes a path that is finished).</summary>
+    private readonly Dictionary<XElement, SvgPath?> _paths = [];
+
+    private SvgPath? PathOf(XElement e)
+    {
+        if (!_paths.TryGetValue(e, out var path))
+            _paths[e] = path = e.Name.LocalName == "path"
+                ? SvgPath.Parse(Attr(e, "d"))
+                : SvgPath.Poly(Attr(e, "points"), close: e.Name.LocalName == "polygon");
+        return path;
+    }
+
     private SvgNode? Shape(XElement e, SvgStyle style, double opacity, Viewport viewport, Matrix transform, bool clip = false)
     {
         var w = viewport.Width;
@@ -311,14 +338,12 @@ internal sealed class SvgParser
         var d = viewport.Diagonal;
         var path = e.Name.LocalName switch
         {
-            "path" => SvgPath.Parse(Attr(e, "d")),
+            "path" or "polyline" or "polygon" => PathOf(e),
             "rect" => RectPath(e, style, w, h),
             "circle" => Length(e, "r", style, d) is var r && r > 0
                 ? SvgPath.Ellipse(Length(e, "cx", style, w), Length(e, "cy", style, h), r, r) : null,
             "ellipse" => EllipsePath(e, style, w, h),
             "line" => LinePath(e, style, w, h),
-            "polyline" => SvgPath.Poly(Attr(e, "points"), close: false),
-            "polygon" => SvgPath.Poly(Attr(e, "points"), close: true),
             _ => null,
         };
         if (path is null || path.IsEmpty)
@@ -341,6 +366,7 @@ internal sealed class SvgParser
         double[]? dash = null;
         if (style.Dash is { } pattern)
         {
+            _budget.Charge(pattern.Length);
             dash = [.. pattern.Select(l => l.ToUser(style.FontSize, d))];
             if (dash.Length % 2 == 1)
                 dash = [.. dash, .. dash]; // an odd list repeats (SVG)
@@ -399,7 +425,7 @@ internal sealed class SvgParser
         }
         return result.Count == 0 ? null : result;
 
-        void Place((XElement Element, SvgGroup Content, bool ByStroke)? marker, (double X, double Y, double Angle) at, bool first)
+        void Place((XElement Element, SvgGroup Content, bool ByStroke, long Cost)? marker, (double X, double Y, double Angle) at, bool first)
         {
             if (marker is not { } m)
                 return;
@@ -413,6 +439,7 @@ internal sealed class SvgParser
             var scale = m.ByStroke ? strokeWidth : 1;
             if (scale <= 0)
                 return;
+            _budget.Charge(m.Cost);
             result.Add(new SvgGroup
             {
                 Transform = Matrix.Translate(at.X, at.Y).Then(Matrix.Rotate(angle)).Then(Matrix.Scale(scale, scale)),
@@ -422,7 +449,7 @@ internal sealed class SvgParser
     }
 
     /// <summary>The content of a marker with its reference point at (0, 0).</summary>
-    private (XElement Element, SvgGroup Content, bool ByStroke)? Marker(string? id, double opacity)
+    private (XElement Element, SvgGroup Content, bool ByStroke, long Cost)? Marker(string? id, double opacity)
     {
         if (id is null || !_ids.TryGetValue(id, out var element) || element.Name.LocalName != "marker")
             return null;
@@ -437,6 +464,8 @@ internal sealed class SvgParser
         var (refX, refY) = map.Apply(Reference("refX", size.Width), Reference("refY", size.Height));
 
         var content = new SvgGroup { Transform = map };
+        var before = _budget.Left;
+        _budget.Charge(element);
         _markerDepth++;
         Children(element, style, opacity * style.Opacity, size, content.Children, 0);
         _markerDepth--;
@@ -448,7 +477,7 @@ internal sealed class SvgParser
             Transform = Matrix.Translate(-refX, -refY),
             Clip = clipped ? new SvgClip { Path = SvgPath.Rectangle(0, 0, width, height, 0, 0) } : null,
             Children = { content },
-        }, Attr(element, "markerUnits") != "userSpaceOnUse");
+        }, Attr(element, "markerUnits") != "userSpaceOnUse", before - _budget.Left);
 
         double Reference(string name, double extent) => Attr(element, name)?.Trim() switch
         {
@@ -499,7 +528,7 @@ internal sealed class SvgParser
             case SvgPaint.CurrentColor:
                 return style.CurrentColorAlpha > 0 ? (new SvgFill.Solid(style.CurrentColor), style.CurrentColorAlpha) : null;
             case SvgPaint.Reference r:
-                if (_ids.TryGetValue(r.Id, out var element) && Gradient(element, viewport) is { } gradient)
+                if (_ids.TryGetValue(r.Id, out var element) && GradientOf(element, viewport) is { } gradient)
                 {
                     if (gradient.Stops.Count == 0)
                         return null;
@@ -515,7 +544,8 @@ internal sealed class SvgParser
         }
     }
 
-    private readonly Dictionary<(XElement Element, Viewport Viewport, double Opacity), SvgPattern?> _patterns = [];
+    private readonly Dictionary<(XElement Element, Viewport Viewport, double Opacity, int Depth), SvgPattern?> _patterns = [];
+    private readonly Dictionary<(XElement Element, Viewport Viewport), SvgGradient?> _gradients = [];
     private int _patternDepth;
 
     /// <summary>The element and the ones its href leads to: attributes and content not set come from there.</summary>
@@ -536,8 +566,9 @@ internal sealed class SvgParser
     {
         if (_patternDepth >= 3)
             return null;
-        if (_patterns.TryGetValue((element, viewport, opacity), out var known))
+        if (_patterns.TryGetValue((element, viewport, opacity, _patternDepth), out var known))
             return known;
+        _budget.Charge(element);
         var chain = References(element);
         string? Get(string attribute) => chain.Select(e => Attr(e, attribute)).FirstOrDefault(v => v is not null);
 
@@ -562,9 +593,16 @@ internal sealed class SvgParser
             _patternDepth--;
         }
         var result = pattern.Nodes.Count == 0 ? null : pattern;
-        if (_patternDepth == 0)
-            _patterns[(element, viewport, opacity)] = result;
+        _patterns[(element, viewport, opacity, _patternDepth)] = result;
         return result;
+    }
+
+    /// <summary>A gradient is made once for all shapes that use it.</summary>
+    private SvgGradient? GradientOf(XElement element, Viewport viewport)
+    {
+        if (!_gradients.TryGetValue((element, viewport), out var gradient))
+            _gradients[(element, viewport)] = gradient = Gradient(element, viewport);
+        return gradient;
     }
 
     /// <summary>A gradient with its attributes and stops, following href chains (attributes not set are inherited).</summary>
@@ -587,6 +625,8 @@ internal sealed class SvgParser
             return userSpace ? length.Value.ToUser(16, reference) : length.Value.Unit == SvgUnit.Percent ? length.Value.Value / 100 : length.Value.Value;
         }
 
+        foreach (var e in chain)
+            _budget.Charge(e.Elements().Count());
         var stopsElement = chain.FirstOrDefault(e => e.Elements().Any(c => c.Name.LocalName == "stop"));
         var stops = new List<(double, Color, double)>();
         if (stopsElement is not null)
@@ -595,6 +635,7 @@ internal sealed class SvgParser
             var last = 0.0;
             foreach (var stop in stopsElement.Elements().Where(c => c.Name.LocalName == "stop"))
             {
+                _budget.Charge(stop);
                 var s = StyleOf(stop, gradientStyle);
                 var offsetText = Attr(stop, "offset")?.Trim() ?? "0";
                 var offset = offsetText.EndsWith('%') ? (SvgValues.Number(offsetText[..^1]) ?? 0) / 100 : SvgValues.Number(offsetText) ?? 0;
@@ -676,9 +717,12 @@ internal sealed class SvgParser
             return;
         foreach (var node in e.Nodes())
         {
+            if (node is XElement inner)
+                _budget.Charge(inner);
             switch (node)
             {
                 case XText t:
+                    _budget.Charge(t.Value.Length);
                     AddRun(text.Chunks[^1], Collapse(t.Value), style, opacity, viewport, 0, 0);
                     break;
                 case XElement child when child.Name.LocalName is "tspan" or "textPath" or "a":
@@ -731,6 +775,7 @@ internal sealed class SvgParser
         var fill = Resolve(style.Fill, style, viewport);
         if (fill is null)
             return; // stroked-only text is not drawn
+        _budget.Charge(SvgBudget.Element + style.FontFamily.Length);
         var color = fill.Value.Fill switch
         {
             SvgFill.Solid s => s.Color,
@@ -796,32 +841,10 @@ internal sealed class SvgParser
         var href = (Attr(e, "href") ?? e.Attribute(XName.Get("href", XLink))?.Value)?.Trim();
         if (string.IsNullOrEmpty(href))
             return null;
-        Images.Image image;
-        try
-        {
-            if (href.StartsWith("data:", StringComparison.OrdinalIgnoreCase))
-            {
-                var comma = href.IndexOf(',');
-                if (comma < 0 || !href[..comma].Contains(";base64", StringComparison.OrdinalIgnoreCase))
-                    return null;
-                image = Images.Image.FromBytes(Convert.FromBase64String(href[(comma + 1)..].Trim()));
-            }
-            else if (_baseDirectory is not null && !href.Contains(':') && !href.StartsWith('/') && !href.StartsWith('\\'))
-            {
-                var path = Path.GetFullPath(Path.Combine(_baseDirectory, href.Replace('\\', '/')));
-                if (!File.Exists(path))
-                    return null;
-                image = Images.Image.FromFile(path);
-            }
-            else
-            {
-                return null; // remote URLs are never fetched
-            }
-        }
-        catch (Exception ex) when (ex is FormatException or Images.ImageFormatException or IOException or UnauthorizedAccessException)
-        {
+        if (!_images.TryGetValue(href, out var image))
+            _images[href] = image = Load(href);
+        if (image is null)
             return null;
-        }
 
         var width = SvgValues.Length(Attr(e, "width"))?.ToUser(style.FontSize, viewport.Width);
         var height = SvgValues.Length(Attr(e, "height"))?.ToUser(style.FontSize, viewport.Height);
@@ -847,5 +870,33 @@ internal sealed class SvgParser
             PreserveAspectRatio = Attr(e, "preserveAspectRatio"),
             Alpha = opacity,
         };
+    }
+
+    private readonly Dictionary<string, Images.Image?> _images = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// The image behind a data URI or a relative path; null when there is none to show. Only files in the folder of the
+    /// SVG and below it are read, and remote URLs are never fetched.
+    /// </summary>
+    private Images.Image? Load(string href)
+    {
+        try
+        {
+            if (href.StartsWith("data:", StringComparison.OrdinalIgnoreCase))
+            {
+                var comma = href.IndexOf(',');
+                if (comma < 0 || !href[..comma].Contains(";base64", StringComparison.OrdinalIgnoreCase))
+                    return null;
+                return Images.Image.FromBytes(Convert.FromBase64String(href[(comma + 1)..].Trim()));
+            }
+            if (_baseDirectory is null || href.Contains(':') || href.StartsWith('/') || href.StartsWith('\\'))
+                return null;
+            var path = Path.GetFullPath(Path.Combine(_baseDirectory, href.Replace('\\', '/')));
+            return Templates.TemplatePaths.IsInside(_baseDirectory, path) && File.Exists(path) ? Images.Image.FromFile(path) : null;
+        }
+        catch (Exception e) when (e is FormatException or Images.ImageFormatException or IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
     }
 }

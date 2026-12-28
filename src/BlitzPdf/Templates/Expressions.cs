@@ -1,5 +1,6 @@
 using System.Collections;
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using System.Text;
 using BlitzPdf.Data;
 
@@ -35,6 +36,13 @@ internal sealed class Scope(Scope? parent, string name, DataItem value)
 internal abstract class Expr
 {
     public abstract DataItem Eval(Scope? scope, RenderContext ctx);
+
+    /// <summary>For expressions with operands: every one is a call deeper, and "1+1+1…" is as deep as it is long.</summary>
+    protected static void CheckStack()
+    {
+        if (!RuntimeHelpers.TryEnsureSufficientExecutionStack())
+            throw new InvalidOperationException($"The expression is {StackGuard.TooDeep}.");
+    }
 }
 
 internal sealed class ConstantExpr(object? value) : Expr
@@ -96,6 +104,7 @@ internal sealed class MemberExpr(Expr target, string name) : Expr
 
     public override DataItem Eval(Scope? scope, RenderContext ctx)
     {
+        CheckStack();
         var t = target.Eval(scope, ctx);
         return t.Value is null ? DataItem.Null : _cache.Get(t);
     }
@@ -105,6 +114,7 @@ internal sealed class IndexExpr(Expr target, Expr index) : Expr
 {
     public override DataItem Eval(Scope? scope, RenderContext ctx)
     {
+        CheckStack();
         var t = target.Eval(scope, ctx);
         if (t.Value is null)
             return DataItem.Null;
@@ -126,6 +136,7 @@ internal sealed class UnaryExpr(char op, Expr operand) : Expr
 {
     public override DataItem Eval(Scope? scope, RenderContext ctx)
     {
+        CheckStack();
         var v = operand.Eval(scope, ctx);
         if (op == '!')
             return DataItem.From(!Values.IsTruthy(v));
@@ -140,6 +151,7 @@ internal sealed class LogicalExpr(bool and, Expr left, Expr right) : Expr
 {
     public override DataItem Eval(Scope? scope, RenderContext ctx)
     {
+        CheckStack();
         var l = Values.IsTruthy(left.Eval(scope, ctx));
         if (and ? !l : l)
             return DataItem.From(l);
@@ -151,6 +163,7 @@ internal sealed class BinaryExpr(string op, Expr left, Expr right) : Expr
 {
     public override DataItem Eval(Scope? scope, RenderContext ctx)
     {
+        CheckStack();
         var l = left.Eval(scope, ctx).Scalar;
         var r = right.Eval(scope, ctx).Scalar;
         switch (op)
@@ -183,8 +196,11 @@ internal sealed class BinaryExpr(string op, Expr left, Expr right) : Expr
 
 internal sealed class IfExpr(Expr test, Expr then, Expr otherwise) : Expr
 {
-    public override DataItem Eval(Scope? scope, RenderContext ctx) =>
-        Values.IsTruthy(test.Eval(scope, ctx)) ? then.Eval(scope, ctx) : otherwise.Eval(scope, ctx);
+    public override DataItem Eval(Scope? scope, RenderContext ctx)
+    {
+        CheckStack();
+        return Values.IsTruthy(test.Eval(scope, ctx)) ? then.Eval(scope, ctx) : otherwise.Eval(scope, ctx);
+    }
 }
 
 internal sealed class CallExpr(string name, Func<DataItem[], RenderContext, DataItem> function, Expr[] args) : Expr
@@ -193,6 +209,7 @@ internal sealed class CallExpr(string name, Func<DataItem[], RenderContext, Data
 
     public override DataItem Eval(Scope? scope, RenderContext ctx)
     {
+        CheckStack();
         var values = new DataItem[args.Length];
         for (var i = 0; i < args.Length; i++)
             values[i] = args[i].Eval(scope, ctx);
@@ -523,8 +540,16 @@ internal sealed class ExpressionParser
         return left;
     }
 
+    /// <summary>Every way to go deeper (brackets, calls, "not", "-") passes here or through <see cref="Unary"/>.</summary>
+    private void CheckStack()
+    {
+        if (!RuntimeHelpers.TryEnsureSufficientExecutionStack())
+            throw new ExpressionException($"The expression is {StackGuard.TooDeep}.", _pos);
+    }
+
     private Expr Not()
     {
+        CheckStack();
         if (TryWord("not"))
             return new UnaryExpr('!', Not());
         SkipSpace();
@@ -573,7 +598,11 @@ internal sealed class ExpressionParser
         }
     }
 
-    private Expr Unary() => TrySymbol("-") ? new UnaryExpr('-', Unary()) : Postfix(Primary());
+    private Expr Unary()
+    {
+        CheckStack();
+        return TrySymbol("-") ? new UnaryExpr('-', Unary()) : Postfix(Primary());
+    }
 
     private Expr Postfix(Expr expr)
     {

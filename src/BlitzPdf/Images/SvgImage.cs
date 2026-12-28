@@ -47,7 +47,7 @@ public sealed class SvgImage
 
     /// <summary>
     /// Loads an .svg file. Images referenced by a relative path (&lt;image href="logo.png"&gt;) are read from the
-    /// file's folder; remote URLs are never fetched.
+    /// file's folder and the ones below it; remote URLs are never fetched.
     /// </summary>
     public static SvgImage FromFile(string path)
     {

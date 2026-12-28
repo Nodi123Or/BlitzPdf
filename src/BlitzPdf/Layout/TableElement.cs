@@ -221,6 +221,7 @@ internal sealed class TableElement : Element
 
     public override SpacePlan Measure(PageContext page, double width, double height)
     {
+        StackGuard.Check();
         if (_nextRow >= _rows.Length)
             return SpacePlan.Full(0, 0);
 
@@ -257,6 +258,7 @@ internal sealed class TableElement : Element
 
     public override void Draw(DrawContext context, double x, double y, double width, double height)
     {
+        StackGuard.Check();
         Prepare(context.Page, width);
         _mirror = context.Page.RightToLeft ? width : double.NaN;
         if (context.Document.Tags is { } tags)

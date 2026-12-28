@@ -12,6 +12,12 @@ internal sealed class Stroker
     private double[] _dash = new double[64];
     private int _dashCount;
 
+    /// <summary>
+    /// The dashes that may still be made (for a whole page): a line that is far longer than the page would have
+    /// millions. The rest is drawn solid.
+    /// </summary>
+    private double _dashesLeft = 2_000_000;
+
     private PathData _out = null!;
     private double _half;
     private int _cap, _join;
@@ -128,7 +134,7 @@ internal sealed class Stroker
             return;
         }
 
-        if (dash is not null)
+        if (dash is not null && Affordable(points, n, closed, dash))
         {
             Dashes(points, n, closed, dash, phase);
         }
@@ -305,6 +311,24 @@ internal sealed class Stroker
     }
 
     // ---- Dashes --------------------------------------------------------------------------------------
+
+    private bool Affordable(ReadOnlySpan<double> points, int n, bool closed, double[] pattern)
+    {
+        double cycle = 0, length = 0;
+        foreach (var d in pattern)
+            cycle += d;
+        for (var i = closed ? 0 : 1; i < n; i++)
+        {
+            var from = i == 0 ? n - 1 : i - 1;
+            double dx = points[i * 2] - points[from * 2], dy = points[i * 2 + 1] - points[from * 2 + 1];
+            length += Math.Sqrt(dx * dx + dy * dy);
+        }
+        var dashes = length / cycle * pattern.Length;
+        if (!(dashes <= _dashesLeft))
+            return false;
+        _dashesLeft -= dashes;
+        return true;
+    }
 
     private void Dashes(ReadOnlySpan<double> points, int n, bool closed, double[] pattern, double phase)
     {

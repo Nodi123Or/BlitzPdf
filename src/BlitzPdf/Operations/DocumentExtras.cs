@@ -182,7 +182,7 @@ internal static class XmpMetadata
         string? Text(string key)
         {
             var value = PdfText.Decode(info?.GetBytes(key));
-            return value.Length == 0 ? null : System.Security.SecurityElement.Escape(value);
+            return value.Length == 0 ? null : Pdf.PdfStandards.Escape(value);
         }
     }
 }

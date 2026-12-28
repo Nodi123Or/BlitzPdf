@@ -61,15 +61,21 @@ internal sealed record SvgStyle
     public string Overflow { get; init; } = "hidden";
 
     /// <summary>The style a child starts from: inherited properties kept, the others back to their initial values.</summary>
-    public SvgStyle Inherit() => this with
+    public SvgStyle Inherit()
     {
-        Opacity = 1,
-        Display = true,
-        ClipPath = null,
-        StopColor = Color.Black,
-        StopOpacity = 1,
-        Overflow = "hidden",
-    };
+        // Most elements have nothing to put back, and a style never changes: then no copy is needed.
+        if (Opacity == 1 && Display && ClipPath is null && StopColor == Color.Black && StopOpacity == 1 && Overflow == "hidden")
+            return this;
+        return this with
+        {
+            Opacity = 1,
+            Display = true,
+            ClipPath = null,
+            StopColor = Color.Black,
+            StopOpacity = 1,
+            Overflow = "hidden",
+        };
+    }
 
     /// <summary>Applies one property declaration; unknown properties and invalid values are ignored (as in browsers).</summary>
     public SvgStyle Apply(string name, string value, SvgStyle parent)
@@ -525,17 +531,23 @@ internal static class SvgValues
 /// </summary>
 internal sealed class SvgCss
 {
-    private readonly List<(Selector Selector, int Order, List<(string Name, string Value)> Declarations)> _rules = [];
+    private readonly record struct Rule(Selector Selector, int Order, List<(string Name, string Value)> Declarations);
+
+    /// <summary>The rules by the rarest part of their selector: "#id", ".class", the element name or "*".</summary>
+    private readonly Dictionary<string, List<Rule>> _rules = new(StringComparer.Ordinal);
+    private int _count;
 
     private readonly record struct Selector(string? Tag, string? Id, string[] Classes)
     {
         public int Specificity => (Id is null ? 0 : 10000) + Classes.Length * 100 + (Tag is null ? 0 : 1);
 
+        public string Key => Id is not null ? "#" + Id : Classes.Length > 0 ? "." + Classes[0] : Tag ?? "*";
+
         public bool Matches(string tag, string? id, string[] classes) =>
             (Tag is null || Tag == tag) && (Id is null || Id == id) && Classes.All(c => classes.Contains(c));
     }
 
-    public bool IsEmpty => _rules.Count == 0;
+    public bool IsEmpty => _count == 0;
 
     public void Add(string css)
     {
@@ -555,15 +567,45 @@ internal sealed class SvgCss
             var declarations = Declarations(body);
             foreach (var part in selectors.Split(','))
                 if (ParseSelector(part.Trim()) is { } selector)
-                    _rules.Add((selector, _rules.Count, declarations));
+                {
+                    if (!_rules.TryGetValue(selector.Key, out var rules))
+                        _rules[selector.Key] = rules = [];
+                    rules.Add(new Rule(selector, _count++, declarations));
+                }
         }
     }
 
     /// <summary>Declarations that apply to an element, lowest priority first.</summary>
-    public IEnumerable<(string Name, string Value)> For(string tag, string? id, string[] classes) =>
-        _rules.Where(r => r.Selector.Matches(tag, id, classes))
-            .OrderBy(r => r.Selector.Specificity).ThenBy(r => r.Order)
-            .SelectMany(r => r.Declarations);
+    public IEnumerable<(string Name, string Value)> For(string tag, string? id, string[] classes, SvgBudget budget)
+    {
+        List<Rule>? found = null;
+        Look("*");
+        Look(tag);
+        if (id is not null)
+            Look("#" + id);
+        foreach (var c in classes.Length > 1 ? classes.Distinct() : classes)
+            Look("." + c);
+        if (found is null)
+            return [];
+        found.Sort((a, b) => a.Selector.Specificity != b.Selector.Specificity
+            ? a.Selector.Specificity.CompareTo(b.Selector.Specificity) : a.Order.CompareTo(b.Order));
+        return found.SelectMany(r => r.Declarations);
+
+        void Look(string key)
+        {
+            if (!_rules.TryGetValue(key, out var rules))
+                return;
+            budget.Charge(rules.Count);
+            foreach (var rule in rules)
+            {
+                if (!rule.Selector.Matches(tag, id, classes))
+                    continue;
+                (found ??= []).Add(rule);
+                foreach (var (_, value) in rule.Declarations)
+                    budget.Charge(1 + value.Length / 16);
+            }
+        }
+    }
 
     public static List<(string Name, string Value)> Declarations(string body)
     {

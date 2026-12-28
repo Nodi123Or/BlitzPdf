@@ -169,6 +169,8 @@ internal sealed class GlyphOutlineCache
 
     private readonly GlyphOutline?[] _outlines;
     private readonly CffOutlineReader? _cff;
+    private const long MaxKept = 50_000_000;
+    private long _kept;
 
     private GlyphOutlineCache(FontFace face)
     {
@@ -206,7 +208,9 @@ internal sealed class GlyphOutlineCache
         {
             outline = GlyphOutline.Empty; // a damaged glyph is left blank, like a viewer would
         }
-        _outlines[glyphId] = outline;
+        // Kept for the next time, but not without end: thousands of huge glyphs would fill the memory.
+        if (Interlocked.Add(ref _kept, outline.Coords.Length) <= MaxKept)
+            _outlines[glyphId] = outline;
         return outline;
     }
 }
@@ -214,9 +218,23 @@ internal sealed class GlyphOutlineCache
 /// <summary>Collects the contours of a glyph; an open contour is closed when the next one starts.</summary>
 internal sealed class OutlineBuilder
 {
+    /// <summary>
+    /// The most components and lines of one glyph. A simple glyph has at most 65,536 points, but components that
+    /// consist of components can multiply them without end.
+    /// </summary>
+    private const int MaxComponents = 10_000, MaxVerbs = 200_000;
+
     private readonly List<byte> _verbs = [];
     private readonly List<float> _coords = [];
+    private int _components;
     private bool _open;
+
+    /// <summary>Called for every part a glyph is put together from; the glyph is damaged when there are too many.</summary>
+    public void CountComponent()
+    {
+        if (++_components > MaxComponents || _verbs.Count > MaxVerbs)
+            throw new FontFormatException("The outline of a glyph has too many components.");
+    }
 
     public void MoveTo(float x, float y)
     {
@@ -272,6 +290,7 @@ internal static class TrueTypeOutlineReader
 
     private static void Read(FontFace face, ushort glyphId, OutlineBuilder builder, float a, float b, float c, float d, float e, float f, int depth)
     {
+        builder.CountComponent();
         var data = face.GlyphData(glyphId);
         if (data.Length < 10)
             return;

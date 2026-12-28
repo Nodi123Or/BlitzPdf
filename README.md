@@ -30,7 +30,7 @@ NuGet dependencies.
 
 <!-- snippet kind=none -->
 ```text
-dotnet add package BlitzPdf --prerelease
+dotnet add package BlitzPdf
 ```
 
 BlitzPdf needs .NET 8, 9, 10 or 11.

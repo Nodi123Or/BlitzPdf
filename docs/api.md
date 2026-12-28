@@ -1216,7 +1216,7 @@ sealed class PdfPasswordException
 
 ### PdfPreview
 
-Live preview while designing a document: a local page in the browser that shows the pages, redraws them when the code changes (.NET Hot Reload, `dotnet watch`) or a watched file is saved, lists the boxes of a page with their place and size, highlights them, measures distances and shows the code that created a box. For development only: the server listens on localhost and is not meant for production.
+Live preview while designing a document: a local page in the browser that shows the pages, redraws them when the code changes (.NET Hot Reload, `dotnet watch`) or a watched file is saved, lists the boxes of a page with their place and size, highlights them, measures distances and shows the code that created a box. For development only: the server answers requests from this computer, without any protection, and is not meant for production.
 
 <!-- snippet kind=none -->
 ```csharp
@@ -1374,9 +1374,10 @@ Limits for files that come from somebody else. A small compressed file can descr
 ```csharp
 static class ResourceLimits
 {
-    static long MaxImagePixels { get; set; }  // The largest image that is decoded, in pixels (width × height); 100 million by default. A decoded pixel takes 4 bytes, so the default allows 400 MB for one image. A larger image is an ImageFormatException. JPEG images, and PNG images without transparency, go into a PDF without being decoded, so the limit applies to them only when they are resampled or a page is exported as an image.
+    static long MaxImagePixels { get; set; }  // The largest image that is decoded, in pixels (width × height); 100 million by default. A decoded pixel takes 4 bytes, and while an image is taken apart several copies of it are in memory: with the default, a PNG with transparency can take up to 2 GB. A larger image is an ImageFormatException. JPEG images, and PNG images without transparency, go into a PDF without being decoded, so the limit applies to them only when they are resampled or a page is exported as an image.
     static long MaxDecodedPdfBytes { get; set; }  // The most data, in bytes, that one compressed stream of a loaded PDF may unpack to, and also the most that the structure of one file (its object and cross-reference streams) may take in total; 256 MB by default. More is a PdfOperationException. Images, fonts and page content that are only copied are not unpacked and do not count.
     static long MaxDecodedXlsxBytes { get; set; }  // The most data, in bytes, that the parts of one Excel file (.xlsx) that are read may unpack to in total, and also the most that the table made from a sheet may take, at the size of a reference (8 bytes) for every cell between the first and the last column, also an empty one; 256 MB by default. More is a FormatException. The memory in use while a sheet is read can be several times higher.
+    static long MaxSvgElements { get; set; }  // The most elements one SVG image may have when its references are followed; 1 million by default. An element counts again for every <use>, marker, pattern and clip path that repeats it, and more than once when it has a lot of data (about 250 characters of a path count as one element). More is an ImageFormatException.
 }
 ```
 
@@ -2195,7 +2196,7 @@ A vector image in SVG format, drawn as PDF vector graphics (sharp at any zoom, t
 sealed class SvgImage
 {
     static SvgImage Parse(string svg);  // Parses SVG markup (the text of an .svg file).
-    static SvgImage FromFile(string path);  // Loads an .svg file. Images referenced by a relative path (<image href="logo.png">) are read from the file's folder; remote URLs are never fetched.
+    static SvgImage FromFile(string path);  // Loads an .svg file. Images referenced by a relative path (<image href="logo.png">) are read from the file's folder and the ones below it; remote URLs are never fetched.
     static SvgImage FromBytes(byte[] data);  // Loads an SVG document from the bytes of an .svg file. Images referenced by a relative path are not loaded (there is no folder to look in).
     static SvgImage FromStream(Stream stream);  // Loads an SVG document from a stream, which is left open (UTF-8 unless it starts with a byte order mark). Images referenced by a relative path are not loaded.
     double Width { get; }  // Width in pt (from the SVG's width, or its viewBox; 1 px = 0.75 pt).

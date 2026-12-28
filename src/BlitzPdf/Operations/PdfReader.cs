@@ -22,6 +22,7 @@ internal sealed class PdfReader
     private int _encryptNumber;
     private int _lengthDepth;
     private long _decodedStructure;
+    private long _parsed;
 
     /// <summary>The trailer of the newest revision, completed with entries of older ones.</summary>
     public PdfDict Trailer { get; private set; } = new(0);
@@ -77,6 +78,7 @@ internal sealed class PdfReader
     {
         ArgumentNullException.ThrowIfNull(data);
         _data = data;
+        _parsed = -(16L << 20);
         var header = data.AsSpan(0, Math.Min(data.Length, 1024)).IndexOf("%PDF-"u8);
         if (header < 0)
             throw new PdfOperationException("The data is not a PDF file (no %PDF header).");
@@ -180,6 +182,18 @@ internal sealed class PdfReader
         return PdfNull.Instance;
     }
 
+    /// <summary>
+    /// Counts the bytes an object takes, stream data included. Objects lie next to each other, so all of them together
+    /// are about as long as the file, or twice that when it is recovered. In a file made to do harm (or damaged beyond
+    /// use) thousands of objects can each reach to the end of the file.
+    /// </summary>
+    private void Count(long bytes)
+    {
+        _parsed += bytes;
+        if (_parsed > 4 * (_data.Length + _decodedStructure))
+            throw new DecodedSizeException("The objects of the PDF overlap: the file is damaged beyond recovery.");
+    }
+
     /// <summary>The object "<paramref name="number"/> G obj" at the offset; null when it is not there.</summary>
     private PdfObj? ParseAt(int number, int offset)
     {
@@ -198,7 +212,7 @@ internal sealed class PdfReader
     /// <summary>The object after "N G obj": a value, or a dictionary followed by stream data.</summary>
     private PdfObj ParseBody(ref PdfParser parser, PdfCrypt? crypt, int number, int generation)
     {
-        var value = parser.ParseObject();
+        var value = ParseCounted(ref parser);
         if (value is not PdfDict dict || !parser.TryKeyword("stream"u8))
             return value;
 
@@ -232,10 +246,10 @@ internal sealed class PdfReader
         {
             // Wrong or missing /Length: the data ends at the next "endstream".
             var rest = data.AsSpan(start);
-            var end = rest.IndexOf("endstream"u8);
+            var end = Next(rest, start, "endstream"u8, ref _lastEndStream);
             if (end < 0)
             {
-                end = rest.IndexOf("endobj"u8);
+                end = Next(rest, start, "endobj"u8, ref _lastEndObject);
                 if (end < 0)
                     end = rest.Length;
             }
@@ -246,10 +260,34 @@ internal sealed class PdfReader
             length = end;
         }
 
+        Count(length);
         var stream = new PdfStm(dict, data, start, (int)length, crypt, number, generation);
         if (crypt is not null)
             TakeCryptFilter(stream);
         return stream;
+    }
+
+    private PdfObj ParseCounted(ref PdfParser parser)
+    {
+        var start = parser.Position;
+        try
+        {
+            return parser.ParseObject();
+        }
+        finally
+        {
+            Count(parser.Position - start);
+        }
+    }
+
+    private int _lastEndStream = -1, _lastEndObject = -1;
+
+    /// <summary>The next <paramref name="keyword"/>; the place of the last one is kept, so that it is not searched for in vain again and again.</summary>
+    private int Next(ReadOnlySpan<byte> rest, int start, ReadOnlySpan<byte> keyword, ref int last)
+    {
+        if (last < 0)
+            last = Math.Max(0, _data.AsSpan().LastIndexOf(keyword));
+        return start > last ? -1 : rest.IndexOf(keyword);
     }
 
     private bool EndStreamFollows(int position)
@@ -315,7 +353,7 @@ internal sealed class PdfReader
         if (position < 0 || position >= stream.Data.Length)
             return PdfNull.Instance;
         var parser = new PdfParser(stream.Data, position, stream.Data.Length, this);
-        return parser.ParseObject();
+        return ParseCounted(ref parser);
     }
 
     private ObjectStream? GetObjectStream(int number)
@@ -468,7 +506,7 @@ internal sealed class PdfReader
                         throw new PdfOperationException("Damaged cross-reference table.");
                 }
             }
-            trailer = parser.ParseObject() as PdfDict ?? throw new PdfOperationException("Damaged trailer.");
+            trailer = ParseCounted(ref parser) as PdfDict ?? throw new PdfOperationException("Damaged trailer.");
             // Hybrid file: the objects in object streams are listed in an extra cross-reference stream.
             // The table lists those objects as free, so its free entries must not hide them.
             if (trailer.Get("XRefStm") is PdfInt hybrid)
@@ -633,7 +671,7 @@ internal sealed class PdfReader
                 try
                 {
                     var parser = new PdfParser(data, hit + 7, data.Length, this);
-                    found = parser.ParseObject() as PdfDict;
+                    found = ParseCounted(ref parser) as PdfDict;
                 }
                 catch (PdfOperationException e) when (e is not DecodedSizeException)
                 {
@@ -663,7 +701,7 @@ internal sealed class PdfReader
                     var parser = new PdfParser(data, _base + offset, data.Length, this);
                     if (!parser.TryReadUInt(out _) || !parser.TryReadUInt(out _) || !parser.TryKeyword("obj"u8))
                         continue;
-                    dict = parser.ParseObject() as PdfDict;
+                    dict = ParseCounted(ref parser) as PdfDict;
                 }
                 catch (PdfOperationException e) when (e is not DecodedSizeException)
                 {

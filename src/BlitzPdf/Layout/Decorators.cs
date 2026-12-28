@@ -11,6 +11,7 @@ internal sealed class TransformElement(Element child, TransformKind kind, double
 {
     public override void Draw(DrawContext context, double x, double y, double width, double height)
     {
+        StackGuard.Check();
         Affine matrix;
         if (kind >= TransformKind.FlipHorizontal)
         {
@@ -54,12 +55,14 @@ internal sealed class ScaleElement(Element child, double scaleX, double scaleY) 
 {
     public override SpacePlan Measure(PageContext page, double width, double height)
     {
+        StackGuard.Check();
         var plan = Child.Measure(page, width / scaleX, height / scaleY);
         return plan.IsWrap ? plan : plan with { Width = plan.Width * scaleX, Height = plan.Height * scaleY };
     }
 
     public override void Draw(DrawContext context, double x, double y, double width, double height)
     {
+        StackGuard.Check();
         var saved = context.PushTransform(new Affine(scaleX, 0, 0, scaleY, x - x * scaleX, y - y * scaleY));
         Child.Draw(context, x, y, width / scaleX, height / scaleY);
         context.PopTransform(saved);
@@ -74,6 +77,7 @@ internal sealed class ScaleToFitElement(Element child) : ContainerElement(child)
 
     public override SpacePlan Measure(PageContext page, double width, double height)
     {
+        StackGuard.Check();
         var scale = FindScale(page, width, height);
         if (scale <= 0)
             return SpacePlan.Wrap;
@@ -83,6 +87,7 @@ internal sealed class ScaleToFitElement(Element child) : ContainerElement(child)
 
     public override void Draw(DrawContext context, double x, double y, double width, double height)
     {
+        StackGuard.Check();
         var scale = FindScale(context.Page, width, height);
         if (scale <= 0)
             return;
@@ -125,12 +130,14 @@ internal sealed class RotateLayoutElement(Element child, bool clockwise) : Conta
 {
     public override SpacePlan Measure(PageContext page, double width, double height)
     {
+        StackGuard.Check();
         var plan = Child.Measure(page, height, width);
         return plan.IsWrap ? plan : new SpacePlan(plan.Kind, plan.Height, plan.Width);
     }
 
     public override void Draw(DrawContext context, double x, double y, double width, double height)
     {
+        StackGuard.Check();
         // The child's origin is the top right corner (clockwise) or the bottom left one (counterclockwise) of the box.
         // The turned child may be narrower than the space: it stays at the left edge.
         var plan = Child.Measure(context.Page, height, width);
@@ -150,6 +157,7 @@ internal sealed class AspectRatioElement(Element child, double ratio, ImageScali
 
     public override SpacePlan Measure(PageContext page, double width, double height)
     {
+        StackGuard.Check();
         var (w, h) = Size(width, height);
         if (w > width + Epsilon || h > height + Epsilon)
             return SpacePlan.Wrap;
@@ -158,6 +166,7 @@ internal sealed class AspectRatioElement(Element child, double ratio, ImageScali
 
     public override void Draw(DrawContext context, double x, double y, double width, double height)
     {
+        StackGuard.Check();
         var (w, h) = Size(width, height);
         Child.Draw(context, x, y, w, h);
     }
@@ -182,12 +191,14 @@ internal sealed class UnconstrainedElement(Element child) : ContainerElement(chi
 
     public override SpacePlan Measure(PageContext page, double width, double height)
     {
+        StackGuard.Check();
         var plan = Child.Measure(page, Max, Max);
         return plan.IsWrap ? plan : new SpacePlan(plan.Kind, 0, 0);
     }
 
     public override void Draw(DrawContext context, double x, double y, double width, double height)
     {
+        StackGuard.Check();
         var plan = Child.Measure(context.Page, Max, Max);
         if (!plan.IsWrap)
             Child.Draw(context, x, y, plan.Width, plan.Height);
@@ -199,6 +210,7 @@ internal sealed class ExtendElement(Element child, bool horizontal, bool vertica
 {
     public override SpacePlan Measure(PageContext page, double width, double height)
     {
+        StackGuard.Check();
         var plan = Child.Measure(page, width, height);
         if (plan.IsWrap)
             return plan;
@@ -213,6 +225,7 @@ internal sealed class ShrinkElement(Element child, bool horizontal, bool vertica
 {
     public override void Draw(DrawContext context, double x, double y, double width, double height)
     {
+        StackGuard.Check();
         var plan = Child.Measure(context.Page, width, height);
         if (plan.IsWrap)
             return;
@@ -228,10 +241,15 @@ internal sealed class LayersElement(Element[] layers, int primary) : Element
 {
     private Element Primary => layers[primary];
 
-    public override SpacePlan Measure(PageContext page, double width, double height) => Primary.Measure(page, width, height);
+    public override SpacePlan Measure(PageContext page, double width, double height)
+    {
+        StackGuard.Check();
+        return Primary.Measure(page, width, height);
+    }
 
     public override void Draw(DrawContext context, double x, double y, double width, double height)
     {
+        StackGuard.Check();
         for (var i = 0; i < layers.Length; i++)
         {
             var layer = layers[i];
@@ -266,6 +284,7 @@ internal sealed class ZIndexElement(Element child, int z) : ContainerElement(chi
 {
     public override void Draw(DrawContext context, double x, double y, double width, double height)
     {
+        StackGuard.Check();
         if (context.IsDryRun || context.Layers is not { } layers || z == context.ZIndex)
         {
             Child.Draw(context, x, y, width, height);
@@ -295,6 +314,7 @@ internal sealed class DecorationElement(Element? before, Element content, Elemen
 
     public override SpacePlan Measure(PageContext page, double width, double height)
     {
+        StackGuard.Check();
         if (!Fixed(before, page, width, height, out var top) || !Fixed(after, page, width, height, out var bottom))
             return SpacePlan.Wrap;
         if (top.Height + bottom.Height > height + Epsilon)
@@ -307,6 +327,7 @@ internal sealed class DecorationElement(Element? before, Element content, Elemen
 
     public override void Draw(DrawContext context, double x, double y, double width, double height)
     {
+        StackGuard.Check();
         Fixed(before, context.Page, width, height, out var top);
         Fixed(after, context.Page, width, height, out var bottom);
         var tags = context.IsDryRun ? null : context.Document.Tags;
@@ -377,11 +398,15 @@ internal sealed class OccurrenceElement(Element child, bool skipFirst) : Contain
         return skipFirst ? !isFirst : isFirst || _started && !Child.IsComplete;
     }
 
-    public override SpacePlan Measure(PageContext page, double width, double height) =>
-        Visible(page) ? Child.Measure(page, width, height) : SpacePlan.Full(0, 0);
+    public override SpacePlan Measure(PageContext page, double width, double height)
+    {
+        StackGuard.Check();
+        return Visible(page) ? Child.Measure(page, width, height) : SpacePlan.Full(0, 0);
+    }
 
     public override void Draw(DrawContext context, double x, double y, double width, double height)
     {
+        StackGuard.Check();
         if (!Visible(context.Page))
             return;
         _started = true;
@@ -426,6 +451,7 @@ internal sealed class RepeatElement(Element child) : ContainerElement(child)
 
     public override SpacePlan Measure(PageContext page, double width, double height)
     {
+        StackGuard.Check();
         Child.Reset();
         var plan = Child.Measure(page, width, height);
         return plan.Kind == PlanKind.Full ? plan : SpacePlan.Wrap;
@@ -433,6 +459,7 @@ internal sealed class RepeatElement(Element child) : ContainerElement(child)
 
     public override void Draw(DrawContext context, double x, double y, double width, double height)
     {
+        StackGuard.Check();
         Child.Reset();
         if (Child.Measure(context.Page, width, height).Kind != PlanKind.Full)
             return;
@@ -462,6 +489,7 @@ internal sealed class DirectionElement(Element child, bool rightToLeft) : Contai
 {
     public override SpacePlan Measure(PageContext page, double width, double height)
     {
+        StackGuard.Check();
         var outer = page.RightToLeft;
         page.RightToLeft = rightToLeft;
         try
@@ -476,6 +504,7 @@ internal sealed class DirectionElement(Element child, bool rightToLeft) : Contai
 
     public override void Draw(DrawContext context, double x, double y, double width, double height)
     {
+        StackGuard.Check();
         var page = context.Page;
         var outer = page.RightToLeft;
         page.RightToLeft = rightToLeft;
@@ -497,6 +526,7 @@ internal sealed class StopPagingElement(Element child) : ContainerElement(child)
 
     public override SpacePlan Measure(PageContext page, double width, double height)
     {
+        StackGuard.Check();
         if (_done)
             return SpacePlan.Full(0, 0);
         var plan = Child.Measure(page, width, height);
@@ -505,6 +535,7 @@ internal sealed class StopPagingElement(Element child) : ContainerElement(child)
 
     public override void Draw(DrawContext context, double x, double y, double width, double height)
     {
+        StackGuard.Check();
         if (_done)
             return;
         if (!Child.Measure(context.Page, width, height).IsWrap)
@@ -539,11 +570,15 @@ internal sealed class ShowIfElement(Element child, Func<PagePosition, bool> cond
 
     private bool Visible(PageContext page) => condition(new PagePosition(page.PageNumber, page.TotalPages, page.PageIndex + 1));
 
-    public override SpacePlan Measure(PageContext page, double width, double height) =>
-        Visible(page) ? Child.Measure(page, width, height) : SpacePlan.Full(0, 0);
+    public override SpacePlan Measure(PageContext page, double width, double height)
+    {
+        StackGuard.Check();
+        return Visible(page) ? Child.Measure(page, width, height) : SpacePlan.Full(0, 0);
+    }
 
     public override void Draw(DrawContext context, double x, double y, double width, double height)
     {
+        StackGuard.Check();
         _hidden = !Visible(context.Page);
         if (!_hidden)
             Child.Draw(context, x, y, width, height);
@@ -574,6 +609,7 @@ internal sealed class SectionElement(Element child, string name) : ContainerElem
 {
     public override void Draw(DrawContext context, double x, double y, double width, double height)
     {
+        StackGuard.Check();
         if (!context.IsDryRun)
         {
             context.Page.State.MarkSection(context.Page.Scope, name, context.Page.PageIndex, context.Page.PageNumber);
@@ -589,6 +625,7 @@ internal sealed class CapturePositionElement(Element child, string id) : Contain
 {
     public override void Draw(DrawContext context, double x, double y, double width, double height)
     {
+        StackGuard.Check();
         if (!context.IsDryRun)
         {
             var (px, py, pw, ph) = context.ToPage(x, y, width, height);
@@ -609,11 +646,15 @@ internal sealed class LazyElement(Func<Element> build, bool cache) : Element
 
     private Element Child => _child ??= build();
 
-    public override SpacePlan Measure(PageContext page, double width, double height) =>
-        _complete && _child is null ? SpacePlan.Full(0, 0) : Child.Measure(page, width, height);
+    public override SpacePlan Measure(PageContext page, double width, double height)
+    {
+        StackGuard.Check();
+        return _complete && _child is null ? SpacePlan.Full(0, 0) : Child.Measure(page, width, height);
+    }
 
     public override void Draw(DrawContext context, double x, double y, double width, double height)
     {
+        StackGuard.Check();
         if (_complete && _child is null)
             return;
         var child = Child;
@@ -654,6 +695,7 @@ internal sealed class DebugAreaElement(Element child, string? label, Color color
 {
     public override void Draw(DrawContext context, double x, double y, double width, double height)
     {
+        StackGuard.Check();
         Child.Draw(context, x, y, width, height);
 
         var c = context.Canvas;
@@ -681,6 +723,7 @@ internal sealed class NamedElement(Element child, string name) : ContainerElemen
 {
     public override SpacePlan Measure(PageContext page, double width, double height)
     {
+        StackGuard.Check();
         try
         {
             return base.Measure(page, width, height);
@@ -693,6 +736,7 @@ internal sealed class NamedElement(Element child, string name) : ContainerElemen
 
     public override void Draw(DrawContext context, double x, double y, double width, double height)
     {
+        StackGuard.Check();
         try
         {
             Child.Draw(context, x, y, width, height);

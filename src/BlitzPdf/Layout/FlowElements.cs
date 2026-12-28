@@ -26,6 +26,7 @@ internal sealed class ColumnElement(ElementSource items, double spacing) : Eleme
 
     public override SpacePlan Measure(PageContext page, double width, double height)
     {
+        StackGuard.Check();
         if (_index >= Items.Count)
             return SpacePlan.Full(0, 0);
 
@@ -56,6 +57,7 @@ internal sealed class ColumnElement(ElementSource items, double spacing) : Eleme
 
     public override void Draw(DrawContext context, double x, double y, double width, double height)
     {
+        StackGuard.Check();
         var used = 0.0;
         var first = true;
         while (_index < Items.Count)
@@ -152,6 +154,7 @@ internal sealed class RowElement(IReadOnlyList<RowItem> items, double spacing) :
 
     public override SpacePlan Measure(PageContext page, double width, double height)
     {
+        StackGuard.Check();
         var widths = Widths(page, width, height);
         if (widths is null)
             return SpacePlan.Wrap;
@@ -189,6 +192,7 @@ internal sealed class RowElement(IReadOnlyList<RowItem> items, double spacing) :
 
     public override void Draw(DrawContext context, double x, double y, double width, double height)
     {
+        StackGuard.Check();
         var widths = Widths(context.Page, width, height) ?? throw new LayoutException("Row does not fit in the allocated width.");
         var cx = x;
         // Right to left: the first item is on the right.
@@ -381,6 +385,7 @@ internal sealed class InlinedElement(Element[] items, double horizontalSpacing, 
 
     public override SpacePlan Measure(PageContext page, double width, double height)
     {
+        StackGuard.Check();
         if (_index >= items.Length)
             return SpacePlan.Full(0, 0);
         var sizes = Sizes(page, width);
@@ -405,6 +410,7 @@ internal sealed class InlinedElement(Element[] items, double horizontalSpacing, 
 
     public override void Draw(DrawContext context, double x, double y, double width, double height)
     {
+        StackGuard.Check();
         var sizes = Sizes(context.Page, width);
         var used = 0.0;
         var first = true;
@@ -528,6 +534,7 @@ internal sealed class MultiColumnElement(Element content, Element? spacer, int c
 
     public override SpacePlan Measure(PageContext page, double width, double height)
     {
+        StackGuard.Check();
         if (content.IsComplete)
             return SpacePlan.Full(0, 0);
         ColumnHeight(page, ColumnWidth(width), height, out var finished, out var used);
@@ -538,6 +545,7 @@ internal sealed class MultiColumnElement(Element content, Element? spacer, int c
 
     public override void Draw(DrawContext context, double x, double y, double width, double height)
     {
+        StackGuard.Check();
         var columnWidth = ColumnWidth(width);
         var columnHeight = context.IsDryRun || !balance ? height : ColumnHeight(context.Page, columnWidth, height, out _, out _);
         for (var c = 0; c < columns; c++)
@@ -599,6 +607,7 @@ internal sealed class DynamicElement<TState>(IDynamicComponent<TState> component
 
     public override SpacePlan Measure(PageContext page, double width, double height)
     {
+        StackGuard.Check();
         if (_complete)
             return SpacePlan.Full(0, 0);
         // Composing may change the component's state; measuring must not.
@@ -616,6 +625,7 @@ internal sealed class DynamicElement<TState>(IDynamicComponent<TState> component
 
     public override void Draw(DrawContext context, double x, double y, double width, double height)
     {
+        StackGuard.Check();
         if (_complete)
             return;
         var result = Compose(context.Page, width, height);

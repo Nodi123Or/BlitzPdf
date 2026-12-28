@@ -12,10 +12,12 @@ public static class ResourceLimits
     private static long s_maxImagePixels = 100_000_000;
     private static long s_maxDecodedPdfBytes = 256L * 1024 * 1024;
     private static long s_maxDecodedXlsxBytes = 256L * 1024 * 1024;
+    private static long s_maxSvgElements = 1_000_000;
 
     /// <summary>
     /// The largest image that is decoded, in pixels (width × height); 100 million by default. A decoded pixel takes
-    /// 4 bytes, so the default allows 400 MB for one image. A larger image is an <see cref="ImageFormatException"/>.
+    /// 4 bytes, and while an image is taken apart several copies of it are in memory: with the default, a PNG with
+    /// transparency can take up to 2 GB. A larger image is an <see cref="ImageFormatException"/>.
     /// JPEG images, and PNG images without transparency, go into a PDF without being decoded, so the limit applies to
     /// them only when they are resampled or a page is exported as an image.
     /// </summary>
@@ -61,6 +63,23 @@ public static class ResourceLimits
         {
             ArgumentOutOfRangeException.ThrowIfNegativeOrZero(value);
             Volatile.Write(ref s_maxDecodedXlsxBytes, value);
+        }
+    }
+
+    /// <summary>
+    /// The most elements one SVG image may have when its references are followed; 1 million by default. An element
+    /// counts again for every &lt;use&gt;, marker, pattern and clip path that repeats it, and more than once when it
+    /// has a lot of data (about 250 characters of a path count as one element). More is an
+    /// <see cref="ImageFormatException"/>.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">The value is not positive.</exception>
+    public static long MaxSvgElements
+    {
+        get => Volatile.Read(ref s_maxSvgElements);
+        set
+        {
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(value);
+            Volatile.Write(ref s_maxSvgElements, value);
         }
     }
 

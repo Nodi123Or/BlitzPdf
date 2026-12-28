@@ -864,6 +864,7 @@ public sealed partial class Box
 
     private Element BuildCore(BuildContext context)
     {
+        StackGuard.Check();
         var size = _size;
         if (size is { Hidden: true })
             return new EmptyElement();

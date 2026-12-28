@@ -16,7 +16,7 @@ and shows the parts of BlitzPdf that you will use in almost every document.
 ```text
 dotnet new console -n InvoiceDemo
 cd InvoiceDemo
-dotnet add package BlitzPdf --prerelease
+dotnet add package BlitzPdf
 ```
 
 There is nothing else to install or configure. A font (Lato) is part of the package.

@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Xml;
 using System.Xml.Linq;
@@ -58,7 +59,7 @@ internal sealed class TemplateCompiler
         XDocument xml;
         try
         {
-            using var xmlReader = XmlReader.Create(reader, new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, IgnoreComments = true });
+            using var xmlReader = new ShallowXmlReader(XmlReader.Create(reader, new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, IgnoreComments = true }));
             xml = XDocument.Load(xmlReader, LoadOptions.SetLineInfo | LoadOptions.PreserveWhitespace);
         }
         catch (XmlException e)
@@ -172,6 +173,8 @@ internal sealed class TemplateCompiler
 
     private Node[] CompileChildren(XElement parent, ChildContext context, List<RawAttribute> defaults)
     {
+        if (!RuntimeHelpers.TryEnsureSufficientExecutionStack())
+            throw Error(parent, $"The template is {StackGuard.TooDeep}.");
         var nodes = new List<Node>();
         foreach (var child in parent.Nodes())
         {
