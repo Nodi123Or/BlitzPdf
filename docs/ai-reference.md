@@ -4,7 +4,7 @@ This file is self-contained: it is enough to write correct BlitzPdf code without
 are compiled and run by the tests of the library. Do not use methods that are not listed here; every public member is
 in `api.md` next to this file.
 
-- Package: `BlitzPdf` (prerelease; `dotnet add package BlitzPdf --prerelease`). Target frameworks: `net8.0`, `net9.0`, `net10.0`, `net11.0`.
+- Package: `BlitzPdf` (`dotnet add package BlitzPdf`). Target frameworks: `net8.0`, `net9.0`, `net10.0`, `net11.0`.
 - Purpose: create new PDF files from C# or from XML templates, export their pages as images or SVG, and merge, split,
   overlay and encrypt existing PDF files. No native code, no browser, no other packages.
 - Units are points (1/72 inch). A4 is 595 × 842. Colors are `"#RRGGBB"` or `"#RGB"`; with

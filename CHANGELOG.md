@@ -1,6 +1,9 @@
 # Changelog
 
-## 0.1.1-beta
+## 0.1.1
+
+The first release that is not a preview: `dotnet add package BlitzPdf` finds it without `--prerelease`. Filling in forms and
+digital signatures are still experimental, as described under 0.1.0-beta.
 
 This version makes BlitzPdf safer with files from other people. **Update if your application loads SVG images, PDF
 files, fonts, JPEG images or templates that it did not make itself.** Documents made with 0.1.0-beta look the same.

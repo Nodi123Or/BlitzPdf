@@ -20,7 +20,7 @@
   <!-- NuGet metadata -->
   <PropertyGroup>
     <PackageId>BlitzPdf</PackageId>
-    <Version>0.1.1-beta</Version>
+    <Version>0.1.1</Version>
     <Authors>BlitzPdf contributors</Authors>
     <Copyright>Copyright (c) 2026 BlitzPdf contributors</Copyright>
     <Title>BlitzPdf</Title>
