@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
+using System.Xml;
 
 namespace BlitzPdf.Pdf;
 
@@ -248,6 +249,19 @@ internal sealed class PdfStandards
 
     internal static string Escape(string text)
     {
+        // Control characters and halves of surrogate pairs are not allowed in XML, not even escaped.
+        if (!text.All(XmlConvert.IsXmlChar))
+        {
+            var valid = new StringBuilder(text.Length);
+            for (var i = 0; i < text.Length; i++)
+            {
+                if (XmlConvert.IsXmlChar(text[i]))
+                    valid.Append(text[i]);
+                else if (i + 1 < text.Length && XmlConvert.IsXmlSurrogatePair(text[i + 1], text[i]))
+                    valid.Append(text[i]).Append(text[++i]);
+            }
+            text = valid.ToString();
+        }
         if (text.AsSpan().IndexOfAny('&', '<', '>') < 0)
             return text;
         return text.Replace("&", "&amp;", StringComparison.Ordinal).Replace("<", "&lt;", StringComparison.Ordinal).Replace(">", "&gt;", StringComparison.Ordinal);

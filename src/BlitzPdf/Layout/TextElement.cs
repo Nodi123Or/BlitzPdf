@@ -55,6 +55,7 @@ internal sealed class InlineElement(Element element, InlineAlignment alignment)
     public void Measure(PageContext page)
     {
         element.Reset();
+        StackGuard.Check();
         var plan = element.Measure(page, Room, Room);
         (Width, Height) = plan.Kind == PlanKind.Full ? (plan.Width, plan.Height) : (0, 0);
     }

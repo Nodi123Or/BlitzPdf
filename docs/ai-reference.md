@@ -523,7 +523,10 @@ with `box.SemanticHeading1()` … `SemanticHeading6()`, `SemanticParagraph()`, `
 - `WriteTo`, `ToArray`, `Save`, `ToImages`, `ToSvg`, `PdfTemplate.Render(..., cancellationToken: token)` and the output
   methods of `PdfOperation` take a `CancellationToken`.
 - `ResourceLimits.MaxImagePixels` (100 million), `ResourceLimits.MaxDecodedPdfBytes` and
-  `ResourceLimits.MaxDecodedXlsxBytes` (256 MB each) are for the process.
+  `ResourceLimits.MaxDecodedXlsxBytes` (256 MB each), and `ResourceLimits.MaxSvgElements` (1 million, after `<use>` is
+  followed) are for the process.
+- An image in an SVG file must be in the folder of the SVG or below it. Load an SVG from a user with
+  `SvgImage.FromBytes`: it reads no files.
 - `Save` replaces an existing file only when the new one is complete.
 - In a template, a path from data (`src="{photo}"`) must stay in the template folder, or in one allowed with
   `template.AllowFolder(folder)`. Otherwise it is a `TemplateException`.

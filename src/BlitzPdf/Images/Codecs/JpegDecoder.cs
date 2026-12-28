@@ -37,6 +37,9 @@ internal ref struct JpegDecoder
         public int DcTable, AcTable;
         public int DcPredictor;
 
+        /// <summary>The scans with data of this component so far.</summary>
+        public int Scans;
+
         /// <summary>Size in samples that belongs to the image, and the allocated size in blocks (whole MCUs).</summary>
         public int Width, Height, BlocksPerLine, BlocksPerColumn, AllocBlocksW, AllocBlocksH;
 
@@ -44,6 +47,12 @@ internal ref struct JpegDecoder
         public byte[] Plane = [];
         public short[]? Coefficients;
     }
+
+    /// <summary>
+    /// The most scans of one component. Every scan goes through the whole image, however little data it has. A baseline
+    /// image needs one; a progressive one has about 10, and no more than some dozens with the most elaborate scripts.
+    /// </summary>
+    private const int MaxScans = 4, MaxProgressiveScans = 100;
 
     private readonly ReadOnlySpan<byte> _data;
     private int _pos;
@@ -486,6 +495,8 @@ internal ref struct JpegDecoder
             if (_components[index].DcTable > 3 || _components[index].AcTable > 3)
                 throw Error("invalid table selector.");
             order[i] = index;
+            if (++_components[index].Scans > (_progressive ? MaxProgressiveScans : MaxScans))
+                throw Error("too many scans.");
         }
         int spectralStart = s[1 + 2 * count];
         int spectralEnd = s[2 + 2 * count];

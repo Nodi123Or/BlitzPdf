@@ -1,3 +1,5 @@
+using System.Runtime.CompilerServices;
+
 namespace BlitzPdf.Svg;
 
 /// <summary>A parsed SVG drawing: the root viewport size (in px) and the content, with styles already resolved.</summary>
@@ -55,12 +57,18 @@ internal sealed class SvgGroup : SvgNode
 
     public override (double X, double Y, double Width, double Height)? Bounds()
     {
+        if (_bounds is { } known)
+            return known.Value;
         (double, double, double, double)? result = null;
         foreach (var child in Children)
             if (child.Bounds() is { } b)
                 result = Union(result, Transformed(child.Transform, b));
+        _bounds = new(result);
         return result;
     }
+
+    /// <summary>Asked for by drawing only, when the children are complete.</summary>
+    private StrongBox<(double, double, double, double)?>? _bounds;
 }
 
 /// <summary>A resolved fill or stroke paint.</summary>
@@ -93,7 +101,9 @@ internal sealed class SvgPattern
     public List<SvgNode> Nodes { get; } = [];
 
     /// <summary>A single color standing for the pattern (strokes and text use it): the first one drawn.</summary>
-    public Color Color => First(Nodes) ?? Color.Black;
+    public Color Color => _color ??= First(Nodes) ?? Color.Black;
+
+    private Color? _color;
 
     private static Color? First(List<SvgNode> nodes)
     {
@@ -142,13 +152,16 @@ internal sealed class SvgGradient
     public required List<(double Offset, Color Color, double Alpha)> Stops { get; init; }
 
     /// <summary>The average stop opacity (a PDF shading has one opacity).</summary>
-    public double Alpha => Stops.Count == 0 ? 1 : Stops.Average(s => s.Alpha);
+    public double Alpha => _alpha ??= Stops.Count == 0 ? 1 : Stops.Average(s => s.Alpha);
 
     /// <summary>A single color standing for the gradient (strokes and text use it).</summary>
-    public Color AverageColor => Stops.Count == 0 ? Color.Black : new Color(
+    public Color AverageColor => _average ??= Stops.Count == 0 ? Color.Black : new Color(
         (byte)Math.Round(Stops.Average(s => (double)s.Color.R)),
         (byte)Math.Round(Stops.Average(s => (double)s.Color.G)),
         (byte)Math.Round(Stops.Average(s => (double)s.Color.B)));
+
+    private double? _alpha;
+    private Color? _average;
 }
 
 internal sealed class SvgShape : SvgNode

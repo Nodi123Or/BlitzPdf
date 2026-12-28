@@ -34,7 +34,7 @@ namespace BlitzPdf
     /// using var preview = PdfPreview.Show(() => InvoiceDocument.Create(data));
     /// preview.WaitForExit();
     /// </code>
-    /// For development only: the server listens on localhost and is not meant for production.
+    /// For development only: the server answers requests from this computer, without any protection, and is not meant for production.
     /// </summary>
     public static class PdfPreview
     {
@@ -250,8 +250,19 @@ namespace BlitzPdf
             }
         }
 
+        /// <summary>The document is for this computer only.</summary>
+        internal static bool IsLocal(IPAddress? remote) =>
+            remote is not null && IPAddress.IsLoopback(remote.IsIPv4MappedToIPv6 ? remote.MapToIPv4() : remote);
+
         private void Handle(HttpListenerContext context)
         {
+            if (!IsLocal(context.Request.RemoteEndPoint?.Address))
+            {
+                // On Windows "localhost" only means the name in the request, not where it comes from.
+                context.Response.StatusCode = 403;
+                context.Response.Close();
+                return;
+            }
             var path = context.Request.Url?.AbsolutePath ?? "/";
             var snapshot = _snapshot;
             var response = context.Response;

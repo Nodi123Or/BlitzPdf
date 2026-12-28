@@ -14,8 +14,14 @@ namespace BlitzPdf.Svg;
 /// </summary>
 internal sealed class SvgRenderer(PdfDocumentWriter document, FontLibrary fonts, string fallbackFamily, List<TextTrace>? trace, int tracePage)
 {
+    private SvgBudget _budget = new();
+
+    /// <summary>The shading of a gradient, which many shapes may use.</summary>
+    private readonly Dictionary<SvgGradient, string> _shadings = [];
+
     public void Render(ContentStream cs, SvgDrawing drawing)
     {
+        _budget = new SvgBudget();
         cs.SaveState();
         if (!drawing.ViewBox.IsIdentity)
             Transform(cs, drawing.ViewBox);
@@ -36,6 +42,8 @@ internal sealed class SvgRenderer(PdfDocumentWriter document, FontLibrary fonts,
 
     private void Node(ContentStream cs, SvgNode node)
     {
+        SvgBudget.CheckStack();
+        _budget.Charge(SvgBudget.Element);
         var outer = _matrix;
         var state = !node.Transform.IsIdentity || node.Clip is not null;
         if (state)
@@ -71,7 +79,7 @@ internal sealed class SvgRenderer(PdfDocumentWriter document, FontLibrary fonts,
         _matrix = outer;
     }
 
-    private static bool ApplyClip(ContentStream cs, SvgClip clip, SvgNode node)
+    private bool ApplyClip(ContentStream cs, SvgClip clip, SvgNode node)
     {
         for (var c = clip; c is not null; c = c.Next)
         {
@@ -86,6 +94,7 @@ internal sealed class SvgRenderer(PdfDocumentWriter document, FontLibrary fonts,
             }
             if (path.IsEmpty)
                 return false;
+            _budget.Charge(path.Ops.Count);
             WritePath(cs, path);
             if (c.EvenOdd)
                 cs.ClipEvenOdd();
@@ -126,6 +135,7 @@ internal sealed class SvgRenderer(PdfDocumentWriter document, FontLibrary fonts,
 
     private void Shape(ContentStream cs, SvgShape shape)
     {
+        _budget.Charge(shape.Path.Ops.Count + (shape.Dash?.Length ?? 0));
         var fill = shape.FillAlpha > 0 ? shape.Fill : null;
         var stroke = shape.StrokeAlpha > 0 && shape.StrokeWidth > 0 ? shape.Stroke : null;
         if (fill is SvgFill.Gradient gradient)
@@ -251,7 +261,10 @@ internal sealed class SvgRenderer(PdfDocumentWriter document, FontLibrary fonts,
         var alpha = shape.FillAlpha;
         if (alpha < 1)
             cs.SetGraphicsState(document.GetAlphaState(alpha, 1));
-        cs.PaintShading(document.GetShading(ShadingDictionary(gradient)));
+        _budget.Charge(Math.Min(gradient.Stops.Count, 10_000));
+        if (!_shadings.TryGetValue(gradient, out var shading))
+            _shadings[gradient] = shading = ShadingDictionary(gradient);
+        cs.PaintShading(document.GetShading(shading));
         cs.RestoreState();
     }
 

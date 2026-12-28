@@ -32,7 +32,11 @@ internal static class AtomicFile
         FileStream output;
         try
         {
-            output = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1 << 16);
+            var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write, Share = FileShare.None, BufferSize = 1 << 16 };
+            // Nobody may read the unfinished file who may not read the finished one.
+            if (exists && !OperatingSystem.IsWindows())
+                options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+            output = new FileStream(temporary, options);
         }
         catch (UnauthorizedAccessException) when (exists)
         {

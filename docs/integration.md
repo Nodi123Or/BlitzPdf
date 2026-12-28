@@ -77,9 +77,10 @@ A file from somebody else can be small and still describe a huge amount of data.
 
 | Limit | Default | Exception |
 |---|---|---|
-| `ResourceLimits.MaxImagePixels`: the largest image that is decoded | 100 million pixels (400 MB) | `ImageFormatException` |
+| `ResourceLimits.MaxImagePixels`: the largest image that is decoded | 100 million pixels (up to 2 GB of memory for a PNG with transparency, less for others) | `ImageFormatException` |
 | `ResourceLimits.MaxDecodedPdfBytes`: what one stream of a loaded PDF, and the structure of the whole file, may unpack to | 256 MB | `PdfOperationException` |
 | `ResourceLimits.MaxDecodedXlsxBytes`: what an Excel file may unpack to, and the size of the table made from a sheet (8 bytes per cell, also an empty one) | 256 MB | `FormatException` |
+| `ResourceLimits.MaxSvgElements`: the elements of an SVG after its references (`<use>`, markers, patterns, clip paths) are followed | 1 million | `ImageFormatException` |
 
 The limits apply to the whole process. Set them once, at the start, lower for a server with many users or higher for
 very large scans or sheets:
@@ -89,10 +90,18 @@ very large scans or sheets:
 ResourceLimits.MaxImagePixels = 25_000_000;
 ResourceLimits.MaxDecodedPdfBytes = 64 * 1024 * 1024;
 ResourceLimits.MaxDecodedXlsxBytes = 64 * 1024 * 1024;
+ResourceLimits.MaxSvgElements = 100_000;
 ```
 
 They are per image and per file, so also limit the size of an upload and how many are processed at once. Reading a sheet
 can use several times more memory than the file unpacks to.
+
+Some limits are fixed: a PDF whose objects overlap and a JPEG with more than 100 scans are refused, and a glyph with an
+endless outline is drawn blank. Content that is nested too deeply for the stack of the thread (several hundred boxes
+inside each other) is a `LayoutException`, not a crash.
+
+An SVG loaded with `SvgImage.FromFile` can show images from its own folder and the folders below it. An SVG loaded from
+bytes, a string or a stream reads no files, so load files from users that way. Nothing is ever fetched from the internet.
 
 In a template, a path that comes from data cannot leave the folder of the template; see
 [Paths from data](templates.md#paths-from-data). The template itself is trusted like code: do not load templates that

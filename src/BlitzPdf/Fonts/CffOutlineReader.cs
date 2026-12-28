@@ -240,6 +240,10 @@ internal sealed class CffOutlineReader
         private bool _widthDone;
         private bool _done;
 
+        /// <summary>Subroutines that call subroutines can multiply a short outline without end.</summary>
+        private const int MaxOperations = 1_000_000;
+        private int _operations;
+
         private void MoveTo(float dx, float dy)
         {
             _x += dx; _y += dy;
@@ -276,6 +280,8 @@ internal sealed class CffOutlineReader
             var i = 0;
             while (i < cs.Length && !_done)
             {
+                if (++_operations > MaxOperations)
+                    throw new FontFormatException("The outline of a glyph has too many operations.");
                 var b0 = cs[i++];
                 if (b0 >= 32 || b0 == 28)
                 {

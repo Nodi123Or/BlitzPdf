@@ -4,8 +4,8 @@ The live preview shows a document in the browser while you write it. When you ch
 again within a moment, without starting the program again. The page also shows every box with its place and size, so
 you can see why something is where it is.
 
-> **For development only.** The preview starts a small web server on `localhost` that serves your document without
-> any protection. Do not call it in production code.
+> **For development only.** The preview starts a small web server that answers requests from your own computer. Every
+> program and user on it can read the document. Do not call it in production code.
 
 - [Starting the preview](#starting-the-preview)
 - [Hot reload](#hot-reload)

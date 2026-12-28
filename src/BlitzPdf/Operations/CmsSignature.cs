@@ -198,7 +198,11 @@ internal static class CmsSignature
 
     // ---- Time stamps (RFC 3161) --------------------------------------------------------------------------------
 
-    private static readonly Lazy<HttpClient> Http = new(() => new HttpClient { Timeout = TimeSpan.FromSeconds(30) });
+    private static readonly Lazy<HttpClient> Http = new(() => new HttpClient
+    {
+        Timeout = TimeSpan.FromSeconds(30),
+        MaxResponseContentBufferSize = 1 << 20, // a time stamp has a few kilobytes
+    });
 
     private static byte[] Timestamp(PdfSignatureOptions options, byte[] signature)
     {

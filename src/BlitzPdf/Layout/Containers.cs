@@ -17,6 +17,7 @@ internal sealed class PaddingElement(Element child, double top, double right, do
 {
     public override SpacePlan Measure(PageContext page, double width, double height)
     {
+        StackGuard.Check();
         var innerWidth = width - left - right;
         var innerHeight = height - top - bottom;
         if (innerWidth < 0)
@@ -28,8 +29,11 @@ internal sealed class PaddingElement(Element child, double top, double right, do
         return plan.IsWrap ? plan : plan with { Width = plan.Width + left + right, Height = plan.Height + top + bottom };
     }
 
-    public override void Draw(DrawContext context, double x, double y, double width, double height) =>
+    public override void Draw(DrawContext context, double x, double y, double width, double height)
+    {
+        StackGuard.Check();
         Child.Draw(context, x + left, y + top, width - left - right, height - top - bottom);
+    }
 }
 
 /// <summary>Background over the whole allocated space (not just the child's measured size).</summary>
@@ -37,6 +41,7 @@ internal sealed class BackgroundElement(Element child, Color color) : ContainerE
 {
     public override void Draw(DrawContext context, double x, double y, double width, double height)
     {
+        StackGuard.Check();
         context.Canvas.FillRectangle(x, y, width, height, color);
         Child.Draw(context, x, y, width, height);
     }
@@ -50,6 +55,7 @@ internal sealed class BorderElement(Element child, double top, double right, dou
 {
     public override void Draw(DrawContext context, double x, double y, double width, double height)
     {
+        StackGuard.Check();
         Child.Draw(context, x, y, width, height);
 
         var c = context.Canvas;
@@ -195,6 +201,7 @@ internal sealed class BoxElement(Element child, BoxEdges edges, Color? backgroun
 
     public override SpacePlan Measure(PageContext page, double width, double height)
     {
+        StackGuard.Check();
         var e = edges;
         if (margin)
         {
@@ -236,6 +243,7 @@ internal sealed class BoxElement(Element child, BoxEdges edges, Color? backgroun
 
     public override void Draw(DrawContext context, double x, double y, double width, double height)
     {
+        StackGuard.Check();
         var e = edges;
         if (margin)
         {
@@ -505,6 +513,7 @@ internal sealed class AlignmentElement : ContainerElement
 
     public override void Draw(DrawContext context, double x, double y, double width, double height)
     {
+        StackGuard.Check();
         var plan = Child.Measure(context.Page, width, height);
         if (plan.IsWrap)
             return;
@@ -543,6 +552,7 @@ internal class ConstrainedElement(Element child) : ContainerElement(child)
 
     public override SpacePlan Measure(PageContext page, double width, double height)
     {
+        StackGuard.Check();
         if (MinWidth > width + 1e-3 || MinHeight > height + 1e-3)
         {
             if (MinWidth > width + 1e-3)
@@ -567,8 +577,11 @@ internal class ConstrainedElement(Element child) : ContainerElement(child)
         };
     }
 
-    public override void Draw(DrawContext context, double x, double y, double width, double height) =>
+    public override void Draw(DrawContext context, double x, double y, double width, double height)
+    {
+        StackGuard.Check();
         Child.Draw(context, x, y, Math.Min(width, MaxWidth ?? width), Math.Min(height, MaxHeight ?? height));
+    }
 }
 
 /// <summary>A <see cref="ConstrainedElement"/> with a fixed height (a class of its own keeps the common one small).</summary>
@@ -582,6 +595,7 @@ internal sealed class HyperlinkElement(Element child, string uri, bool isInterna
 {
     public override void Draw(DrawContext context, double x, double y, double width, double height)
     {
+        StackGuard.Check();
         // The link covers the whole allocated space (in a table: the full row height without padding).
         if (context.Document.Tags is { } tags && tags.CanTag(context.IsDryRun, context.PdfPage))
         {
@@ -604,6 +618,7 @@ internal sealed class ShowEntireElement(Element child) : ContainerElement(child)
 {
     public override SpacePlan Measure(PageContext page, double width, double height)
     {
+        StackGuard.Check();
         var plan = Child.Measure(page, width, height);
         return plan.Kind == PlanKind.Full ? plan : SpacePlan.Wrap;
     }
@@ -619,12 +634,14 @@ internal sealed class KeepTogetherElement(Element child) : ContainerElement(chil
 
     public override SpacePlan Measure(PageContext page, double width, double height)
     {
+        StackGuard.Check();
         var plan = Child.Measure(page, width, height);
         return plan.Kind == PlanKind.Full || _started || page.Relaxed ? plan : SpacePlan.Wrap;
     }
 
     public override void Draw(DrawContext context, double x, double y, double width, double height)
     {
+        StackGuard.Check();
         _started = true;
         Child.Draw(context, x, y, width, height);
     }
@@ -652,6 +669,7 @@ internal sealed class EnsureSpaceElement(Element child, double minHeight) : Cont
 {
     public override SpacePlan Measure(PageContext page, double width, double height)
     {
+        StackGuard.Check();
         var plan = Child.Measure(page, width, height);
         if (plan.Kind != PlanKind.Partial || page.Relaxed)
             return plan;
@@ -844,6 +862,7 @@ internal sealed class BookmarkElement(Element child, string title, int level) : 
 
     public override void Draw(DrawContext context, double x, double y, double width, double height)
     {
+        StackGuard.Check();
         if (!_added && !context.IsDryRun && context.PdfPage is { } page)
         {
             context.Document.AddBookmark(title, level, page, context.PageHeight - context.ToPage(x, y, 0, 0).Y);
