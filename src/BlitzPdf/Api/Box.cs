@@ -175,24 +175,56 @@ public sealed partial class Box
     /// <summary>Background color from hex notation (see <see cref="Color.FromHex"/>).</summary>
     public Box Background(string hex) => Background(Color.FromHex(hex));
 
-    /// <summary>Border of the given width in pt on all four sides. All sides share one color: black unless set here or with <see cref="BorderColor"/>; null keeps the current color.</summary>
+    /// <summary>Border of the given width in pt on all four sides. The color is black unless set here or with <see cref="BorderColor"/>; null keeps the current color.</summary>
     public Box Border(double width, Color? color = null)
     {
         E.BT = E.BR = E.BB = E.BL = Guard.Length(width);
-        if (color is { } c) E.BorderColor = c;
+        return color is { } c ? BorderColor(c) : this;
+    }
+
+    /// <summary>Top border of the given width in pt. A color given here is for this side, and for the sides that have none of their own.</summary>
+    public Box BorderTop(double width, Color? color = null) { E.BT = Guard.Length(width); return BorderSideColor(0, color); }
+    /// <summary>Right border of the given width in pt. A color given here is for this side, and for the sides that have none of their own.</summary>
+    public Box BorderRight(double width, Color? color = null) { E.BR = Guard.Length(width); return BorderSideColor(1, color); }
+    /// <summary>Bottom border of the given width in pt. A color given here is for this side, and for the sides that have none of their own.</summary>
+    public Box BorderBottom(double width, Color? color = null) { E.BB = Guard.Length(width); return BorderSideColor(2, color); }
+    /// <summary>Left border of the given width in pt. A color given here is for this side, and for the sides that have none of their own.</summary>
+    public Box BorderLeft(double width, Color? color = null) { E.BL = Guard.Length(width); return BorderSideColor(3, color); }
+    /// <summary>Color of the borders of all sides (default black).</summary>
+    public Box BorderColor(Color color)
+    {
+        E.BorderColor = color;
+        E.ColoredSides = 15;
+        if (_edges is FancyBoxEdges fancy)
+            fancy.Look.SideColors = null;
         return this;
     }
 
-    /// <summary>Top border of the given width in pt. A color given here applies to the borders of all sides.</summary>
-    public Box BorderTop(double width, Color? color = null) { E.BT = Guard.Length(width); if (color is { } c) E.BorderColor = c; return this; }
-    /// <summary>Right border of the given width in pt. A color given here applies to the borders of all sides.</summary>
-    public Box BorderRight(double width, Color? color = null) { E.BR = Guard.Length(width); if (color is { } c) E.BorderColor = c; return this; }
-    /// <summary>Bottom border of the given width in pt. A color given here applies to the borders of all sides.</summary>
-    public Box BorderBottom(double width, Color? color = null) { E.BB = Guard.Length(width); if (color is { } c) E.BorderColor = c; return this; }
-    /// <summary>Left border of the given width in pt. A color given here applies to the borders of all sides.</summary>
-    public Box BorderLeft(double width, Color? color = null) { E.BL = Guard.Length(width); if (color is { } c) E.BorderColor = c; return this; }
-    /// <summary>Color of the borders of all sides (default black).</summary>
-    public Box BorderColor(Color color) { E.BorderColor = color; return this; }
+    /// <summary>The color of one side (0 = top, then clockwise); sides without a color of their own take the last one given.</summary>
+    internal Box BorderSideColor(int side, Color? color)
+    {
+        if (color is not { } c)
+            return this;
+        var e = E;
+        var bit = (byte)(1 << side);
+        // Most boxes have one color: the separate ones are kept only once two of them are different.
+        if ((e.ColoredSides & ~bit) != 0 && e.BorderColor != c && L.SideColors is null)
+        {
+            var last = E.BorderColor;
+            L.SideColors = [last, last, last, last];
+        }
+        e = E;
+        e.ColoredSides |= bit;
+        e.BorderColor = c;
+        if (e is FancyBoxEdges { Look.SideColors: { } sides })
+        {
+            sides[side] = c;
+            for (var i = 0; i < 4; i++)
+                if ((e.ColoredSides & 1 << i) == 0)
+                    sides[i] = c;
+        }
+        return this;
+    }
 
     /// <summary>Background that changes color along a line at <paramref name="angle"/> (0° = left to right, 90° = top to bottom).</summary>
     public Box BackgroundGradient(double angle, params Color[] colors)
@@ -518,10 +550,13 @@ public sealed partial class Box
 
     // ---- Content (exactly one) ------------------------------------------------------------------
 
-    /// <summary>Text in the inherited style, optionally modified (<c>s => s.Bold().WithSize(10)</c>).</summary>
-    public void Text(string text, Func<TextStyle, TextStyle>? style = null, TextAlignment? alignment = null)
+    /// <summary>
+    /// Text in the inherited style, optionally modified (<c>s => s.Bold().WithSize(10)</c>). A missing value (null) is
+    /// empty text; it takes the height of one line.
+    /// </summary>
+    public void Text(string? text, Func<TextStyle, TextStyle>? style = null, TextAlignment? alignment = null)
     {
-        ArgumentNullException.ThrowIfNull(text);
+        text ??= "";
         if (_content is not null)
             throw new InvalidOperationException("The box already has content. Use Column or Row for multiple elements.");
         _content = text;
@@ -1144,35 +1179,31 @@ public sealed class RichText
     }
 
     /// <summary>Adds a part of text. <paramref name="style"/> modifies the style of the paragraph for this part only (null = the paragraph style).</summary>
-    public RichText Span(string text, Func<TextStyle, TextStyle>? style = null)
+    public RichText Span(string? text, Func<TextStyle, TextStyle>? style = null)
     {
-        ArgumentNullException.ThrowIfNull(text);
-        _items.Add(new Part(TextItemKind.Text, text, style));
+        _items.Add(new Part(TextItemKind.Text, text ?? "", style));
         return this;
     }
 
     /// <summary>Text followed by a line break.</summary>
-    public RichText Line(string text = "", Func<TextStyle, TextStyle>? style = null)
+    public RichText Line(string? text = "", Func<TextStyle, TextStyle>? style = null)
     {
-        ArgumentNullException.ThrowIfNull(text);
         return Span(text + "\n", style);
     }
 
     /// <summary>Text that opens a URI when clicked. Style it as you like (it is not underlined by itself).</summary>
-    public RichText Hyperlink(string text, string uri, Func<TextStyle, TextStyle>? style = null)
+    public RichText Hyperlink(string? text, string uri, Func<TextStyle, TextStyle>? style = null)
     {
-        ArgumentNullException.ThrowIfNull(text);
         ArgumentException.ThrowIfNullOrEmpty(uri);
-        _items.Add(new Part(TextItemKind.Text, text, style) { Link = uri });
+        _items.Add(new Part(TextItemKind.Text, text ?? "", style) { Link = uri });
         return this;
     }
 
     /// <summary>Text that jumps to a <see cref="Box.Section"/> of this document when clicked.</summary>
-    public RichText SectionLink(string text, string sectionName, Func<TextStyle, TextStyle>? style = null)
+    public RichText SectionLink(string? text, string sectionName, Func<TextStyle, TextStyle>? style = null)
     {
-        ArgumentNullException.ThrowIfNull(text);
         ArgumentException.ThrowIfNullOrEmpty(sectionName);
-        _items.Add(new Part(TextItemKind.Text, text, style) { Link = sectionName, IsSectionLink = true });
+        _items.Add(new Part(TextItemKind.Text, text ?? "", style) { Link = sectionName, IsSectionLink = true });
         return this;
     }
 
@@ -1345,6 +1376,25 @@ public sealed class TableBuilder
     /// </summary>
     public bool ExtendLastCellsToBottom { get; set; }
 
+    private int _splitRepeat = -1;
+    private double _splitSpacing;
+
+    /// <summary>
+    /// Lets a table be wider than the page: the columns that do not fit continue in further tables below the first (on
+    /// the following pages when there is no room), each starting with the first <paramref name="repeatedColumns"/>
+    /// columns, usually the names of the rows. Header and footer cells go with their columns; a cell that spans columns
+    /// of two parts is drawn in both. A relative column moves on when it would get less than 40 pt × its weight.
+    /// </summary>
+    /// <param name="repeatedColumns">How many columns every part starts with; 0 = none.</param>
+    /// <param name="spacing">Space between two parts on the same page, in pt.</param>
+    public TableBuilder SplitColumns(int repeatedColumns = 1, double spacing = 12)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(repeatedColumns);
+        _splitSpacing = Guard.Length(spacing);
+        _splitRepeat = repeatedColumns;
+        return this;
+    }
+
     /// <summary>Columns from spec strings: <c>"24"</c> (pt) or <c>"*"</c> / <c>"2.2*"</c> (relative).</summary>
     public TableBuilder Columns(params string[] specs)
     {
@@ -1376,7 +1426,7 @@ public sealed class TableBuilder
     public Box HeaderCell(int columnSpan = 1, int rowSpan = 1) => Add(_header, columnSpan, rowSpan);
 
     /// <summary>Header made of texts, one per column (styling from <see cref="HeaderCellStyle"/>).</summary>
-    public TableBuilder Header(params string[] titles)
+    public TableBuilder Header(params string?[] titles)
     {
         foreach (var title in titles)
         {
@@ -1391,7 +1441,7 @@ public sealed class TableBuilder
     public Box FooterCell(int columnSpan = 1, int rowSpan = 1) => Add(_footer, columnSpan, rowSpan);
 
     /// <summary>Footer made of texts, one per column (styling from <see cref="FooterCellStyle"/>).</summary>
-    public TableBuilder Footer(params string[] texts)
+    public TableBuilder Footer(params string?[] texts)
     {
         foreach (var text in texts)
         {
@@ -1421,8 +1471,8 @@ public sealed class TableBuilder
         return Add(_cells, columnSpan, rowSpan, row, column);
     }
 
-    /// <summary>Row made of texts (styling from <see cref="CellStyle"/>).</summary>
-    public TableBuilder Row(params string[] texts)
+    /// <summary>Row made of texts (styling from <see cref="CellStyle"/>); null is an empty cell.</summary>
+    public TableBuilder Row(params string?[] texts)
     {
         foreach (var text in texts)
         {
@@ -1452,6 +1502,8 @@ public sealed class TableBuilder
             throw new InvalidOperationException("The table has no columns (Columns / ConstantColumn / RelativeColumn).");
         foreach (var (_, place) in _header.Concat(_cells).Concat(_footer))
             CheckSpan(place.ColumnSpan);
+        if (_splitRepeat >= 0)
+            return BuildSplit(context);
         var cells = _cells;
         var spans = new int[cells.Count];
         TableCellPlace[]? places = _placed ? new TableCellPlace[cells.Count] : null;
@@ -1467,6 +1519,35 @@ public sealed class TableBuilder
         {
             ExtendLastCells = ExtendLastCellsToBottom,
         };
+    }
+
+    private SplitTableElement BuildSplit(BuildContext context)
+    {
+        if (_splitRepeat >= _columns.Count)
+            throw new InvalidOperationException($"SplitColumns repeats {_splitRepeat} columns, but the table has {_columns.Count}: at least one more is needed.");
+        var repeat = _splitRepeat;
+        var extend = ExtendLastCellsToBottom;
+        TableColumn[] columns = [.. _columns];
+        var header = Located(_header);
+        var footer = Located(_footer);
+        var body = Located(_cells);
+        return new SplitTableElement(columns, repeat, _splitSpacing, (from, to) =>
+        {
+            var (cells, places) = SplitTableElement.Select(body, repeat, from, to);
+            return new TableElement([.. columns.AsSpan(0, repeat), .. columns.AsSpan(from, to - from)], Fixed(_header, header), places,
+                ElementSource.Create(cells.Count, i => _cells[cells[i]].Box.Build(context)), Fixed(_footer, footer))
+            {
+                ExtendLastCells = extend,
+            };
+
+            (Element, CellPosition)[] Fixed(List<(Box Box, TableCellPlace Place)> all, CellPosition[] located)
+            {
+                var (selected, at) = SplitTableElement.Select(located, repeat, from, to);
+                return [.. selected.Select((cell, i) => (all[cell].Box.Build(context), at[i]))];
+            }
+        });
+
+        CellPosition[] Located(List<(Box Box, TableCellPlace Place)> all) => TableElement.Locate([.. all.Select(c => c.Place)], columns.Length);
     }
 
     /// <summary>colspan from 1 to the number of columns (checked immediately if columns are already defined, otherwise in Build).</summary>

@@ -237,7 +237,6 @@ internal sealed class TextElement : Element
     private (int Count, double Height, double Width) Fit(TextLayout layout, double height)
     {
         var lines = layout.Lines;
-        var indent = layout.FirstLineIndent;
         var used = 0.0;
         var width = 0.0;
         var count = 0;
@@ -246,10 +245,7 @@ internal sealed class TextElement : Element
             if (used + lines[i].Height > height + Epsilon)
                 break;
             used += lines[i].Height;
-            var lineWidth = lines[i].Width;
-            if (indent != 0 && (i == 0 || lines[i - 1].IsHardEnd))
-                lineWidth += indent;
-            width = Math.Max(width, lineWidth);
+            width = Math.Max(width, lines[i].Width + layout.IndentOf(i));
             count++;
         }
         return (count, used, width);
@@ -296,7 +292,7 @@ internal sealed class TextElement : Element
                 value = page.TotalPages > 0 ? page.TotalPages : page.PageNumber;
                 break;
             default:
-                value = page.State.TryGetSection(item.Text, out var section)
+                value = page.State.TryGetSection(page.Scope, item.Text, out var section)
                     ? item.Kind switch
                     {
                         TextItemKind.SectionFirstPage => section.FirstNumber,

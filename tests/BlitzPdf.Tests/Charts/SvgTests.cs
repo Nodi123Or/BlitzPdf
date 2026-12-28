@@ -338,7 +338,8 @@ public sealed partial class SvgTests
                 for (var i = 0; i < pages; i++)
                 {
                     col.Item().Svg(svg);
-                    col.Item().PageBreak();
+                    if (i + 1 < pages)
+                        col.Item().PageBreak();
                 }
             });
         }).ToArray();
@@ -346,7 +347,7 @@ public sealed partial class SvgTests
         var fifty = Document(50);
         Assert.Single(FormCount().Matches(Encoding.Latin1.GetString(fifty)));
         Assert.True(fifty.Length - one.Length < 49 * 600, $"49 more pages added {fifty.Length - one.Length} bytes.");
-        Assert.Equal(51, PdfRasterizer.PageCount(fifty));
+        Assert.Equal(50, PdfRasterizer.PageCount(fifty));
     }
 
     [GeneratedRegex("/Subtype/Form")]

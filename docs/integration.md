@@ -66,7 +66,10 @@ app.MapGet("/report", (HttpContext context) =>
 ```
 
 The token is checked between two pages (`PdfOperation`: between two objects), and then an `OperationCanceledException`
-is thrown. A canceled `Save` leaves no file. A canceled `WriteTo` leaves the part that was already written.
+is thrown. A canceled `WriteTo` leaves the part that was already written.
+
+`Save` replaces an existing file only after the new one is complete. After an error or a cancellation the old file still
+has its content, and no unfinished file stays behind.
 
 ## Files and data from users
 
@@ -76,18 +79,20 @@ A file from somebody else can be small and still describe a huge amount of data.
 |---|---|---|
 | `ResourceLimits.MaxImagePixels`: the largest image that is decoded | 100 million pixels (400 MB) | `ImageFormatException` |
 | `ResourceLimits.MaxDecodedPdfBytes`: what one stream of a loaded PDF, and the structure of the whole file, may unpack to | 256 MB | `PdfOperationException` |
+| `ResourceLimits.MaxDecodedXlsxBytes`: what an Excel file may unpack to, and the size of the table made from a sheet (8 bytes per cell, also an empty one) | 256 MB | `FormatException` |
 
 The limits apply to the whole process. Set them once, at the start, lower for a server with many users or higher for
-very large scans:
+very large scans or sheets:
 
 <!-- snippet kind=none -->
 ```csharp
 ResourceLimits.MaxImagePixels = 25_000_000;
 ResourceLimits.MaxDecodedPdfBytes = 64 * 1024 * 1024;
+ResourceLimits.MaxDecodedXlsxBytes = 64 * 1024 * 1024;
 ```
 
-They are per image and per file, so also limit the size of an upload and how many are processed at once. There is no
-such limit for Excel files.
+They are per image and per file, so also limit the size of an upload and how many are processed at once. Reading a sheet
+can use several times more memory than the file unpacks to.
 
 In a template, a path that comes from data cannot leave the folder of the template; see
 [Paths from data](templates.md#paths-from-data). The template itself is trusted like code: do not load templates that

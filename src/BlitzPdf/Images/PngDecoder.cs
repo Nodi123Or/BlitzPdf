@@ -21,6 +21,7 @@ internal static class PngDecoder
         public byte[]? Palette;
         public byte[]? Transparency;
         public double DpiX, DpiY;
+        public byte[]? ColorProfile;
 
         public int Channels => ColorType switch { 0 => 1, 2 => 3, 3 => 1, 4 => 2, 6 => 4, _ => 0 };
         public bool HasAlphaChannel => ColorType is 4 or 6;
@@ -72,6 +73,8 @@ internal static class PngDecoder
                 h.DpiX = BinaryPrimitives.ReadUInt32BigEndian(body) * 0.0254;
                 h.DpiY = BinaryPrimitives.ReadUInt32BigEndian(body[4..]) * 0.0254;
             }
+            else if (type.SequenceEqual("iCCP"u8))
+                h.ColorProfile = ReadProfile(body);
             else if (type.SequenceEqual("IEND"u8))
                 sawEnd = true;
             else if ((type[0] & 0x20) == 0)
@@ -81,6 +84,7 @@ internal static class PngDecoder
         }
 
         Validate(h, sawHeader, idat.Length);
+        h.ColorProfile = IccProfile.Check(h.ColorProfile, h.ColorType is 0 or 4 ? 1 : 3);
         var compressed = idat.ToArray();
 
         // Fast path: the data goes through directly (FlateDecode + PNG predictor).
@@ -113,11 +117,40 @@ internal static class PngDecoder
                 DpiY = h.DpiY,
                 Data = compressed,
                 Entries = entries.ToArray(),
+                ColorProfile = h.ColorProfile,
             };
         }
 
         return Decode(h, compressed, compression);
     }
+
+    /// <summary>The iCCP chunk: a name, the compression method and the compressed profile. A damaged one is left out.</summary>
+    private static byte[]? ReadProfile(ReadOnlySpan<byte> body)
+    {
+        var name = body.IndexOf((byte)0);
+        if (name < 0 || name + 2 >= body.Length || body[name + 1] != 0)
+            return null;
+        try
+        {
+            using var zlib = new ZLibStream(new MemoryStream(body[(name + 2)..].ToArray()), CompressionMode.Decompress);
+            using var output = new MemoryStream();
+            var buffer = new byte[16 * 1024];
+            for (int read; (read = zlib.Read(buffer)) > 0;)
+            {
+                output.Write(buffer, 0, read);
+                if (output.Length > MaxProfileLength)
+                    return null;
+            }
+            return output.ToArray();
+        }
+        catch (InvalidDataException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Real profiles have up to about 3 MB (print profiles); a small chunk must not expand without a limit.</summary>
+    private const int MaxProfileLength = 16 * 1024 * 1024;
 
     private static void Validate(Header h, bool sawHeader, long idatLength)
     {
@@ -287,6 +320,7 @@ internal static class PngDecoder
             DpiY = h.DpiY,
             Data = Deflate(color, compression),
             Entries = entries.ToArray(),
+            ColorProfile = h.ColorProfile,
             Alpha = opaque ? null : Deflate(alpha, compression),
         };
     }

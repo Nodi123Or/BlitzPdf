@@ -122,6 +122,9 @@ internal sealed class BoxPatch
         if (BorderBottom is { } bb) box.BorderBottom(bb);
         if (BorderLeft is { } bl) box.BorderLeft(bl);
         if (BorderColor is { } bc) box.BorderColor(bc);
+        if (Extra?.BorderColors is { } sides)
+            for (var i = 0; i < 4; i++)
+                box.BorderSideColor(i, sides[i]);
         if (Background is { } bg) box.Background(bg);
         if (HAlign is not null || VAlign is not null) box.Align(HAlign, VAlign);
         if (Width is { } w) box.Width(w);
@@ -147,6 +150,7 @@ internal sealed record PatchExtras
     // Appearance
     public double? RadiusTopLeft, RadiusTopRight, RadiusBottomRight, RadiusBottomLeft;
     public (double Angle, Color[] Colors)? BackgroundGradient, BorderGradient;
+    public Color?[]? BorderColors;
     public BorderAlignment? BorderAlign;
     public BoxShadow? Shadow;
 
@@ -181,12 +185,14 @@ internal sealed record PatchExtras
     public TextDirection? Direction;
     public int? MaxLines;
     public string? Ellipsis;
+    public Text.TabStop[]? TabStops;
+    public Text.TextShadow? TextShadow;
     public (string Tag, bool Enabled)[]? FontFeatures;
 
     public bool HasText => FontFallbacks is not null || HasTextBackground || DecorationColor is not null || Overline is not null
                            || BreakAnywhere is not null || DecorationThickness is not null || WordSpacing is not null || ParagraphSpacing is not null
                            || FirstLineIndent is not null || DecorationStyle is not null || Position is not null || Direction is not null
-                           || MaxLines is not null || FontFeatures is not null;
+                           || MaxLines is not null || FontFeatures is not null || TabStops is not null || TextShadow is not null;
 
     public TextStyle ApplyText(TextStyle s)
     {
@@ -199,6 +205,8 @@ internal sealed record PatchExtras
         if (WordSpacing is { } ws) s = s.WithWordSpacing(ws);
         if (ParagraphSpacing is { } ps) s = s.WithParagraphSpacing(ps);
         if (FirstLineIndent is { } indent) s = s.WithFirstLineIndent(indent);
+        if (TabStops is { } stops) s = s.WithTabStops(stops);
+        if (TextShadow is { } shadow) s = s.WithShadow(shadow);
         if (MaxLines is { } lines) s = s.ClampLines(lines, Ellipsis ?? "…");
         if (BreakAnywhere is { } anywhere) s = s.WithBreakAnywhere(anywhere);
         if (Direction is { } direction) s = s.WithDirection(direction);
@@ -389,7 +397,7 @@ internal static class AttributeParsers
     [
         "font", "size", "weight", "bold", "italic", "underline", "strike", "color", "letter-spacing", "line-height",
         "text-background", "overline", "decoration-color", "decoration-thickness", "decoration-style", "position", "word-spacing",
-        "paragraph-spacing", "first-line-indent", "max-lines", "ellipsis", "break-anywhere", "direction", "font-features",
+        "paragraph-spacing", "first-line-indent", "tab-stops", "text-shadow", "max-lines", "ellipsis", "break-anywhere", "direction", "font-features",
     ];
 
     public static readonly HashSet<string> BoxAttributes =
@@ -414,6 +422,7 @@ internal static class AttributeParsers
         return s.ToLowerInvariant() switch
         {
             "h1" => "H1", "h2" => "H2", "h3" => "H3", "h4" => "H4", "h5" => "H5", "h6" => "H6",
+            ['h', .. var level] when int.TryParse(level, NumberStyles.None, CultureInfo.InvariantCulture, out _) => "H" + level,
             "p" or "paragraph" => "P",
             "list" or "l" => "L",
             "list-item" or "li" => "LI",
@@ -470,13 +479,13 @@ internal static class AttributeParsers
         {
             var (w, c) = Border(v, colors);
             p.BorderTop = p.BorderRight = p.BorderBottom = p.BorderLeft = w;
-            if (c is not null) p.BorderColor = c;
+            if (c is not null) SetBorderColor(p, c.Value);
         },
-        "border-top" => (p, v) => { var (w, c) = Border(v, colors); p.BorderTop = w; if (c is not null) p.BorderColor = c; },
-        "border-right" => (p, v) => { var (w, c) = Border(v, colors); p.BorderRight = w; if (c is not null) p.BorderColor = c; },
-        "border-bottom" => (p, v) => { var (w, c) = Border(v, colors); p.BorderBottom = w; if (c is not null) p.BorderColor = c; },
-        "border-left" => (p, v) => { var (w, c) = Border(v, colors); p.BorderLeft = w; if (c is not null) p.BorderColor = c; },
-        "border-color" => (p, v) => p.BorderColor = colors.Parse(v),
+        "border-top" => (p, v) => { var (w, c) = Border(v, colors); p.BorderTop = w; SetBorderColor(p, 0, c); },
+        "border-right" => (p, v) => { var (w, c) = Border(v, colors); p.BorderRight = w; SetBorderColor(p, 1, c); },
+        "border-bottom" => (p, v) => { var (w, c) = Border(v, colors); p.BorderBottom = w; SetBorderColor(p, 2, c); },
+        "border-left" => (p, v) => { var (w, c) = Border(v, colors); p.BorderLeft = w; SetBorderColor(p, 3, c); },
+        "border-color" => (p, v) => SetBorderColor(p, colors.Parse(v)),
         "align" => (p, v) => Align(p, v),
         "width" => (p, v) => p.Width = Length(v),
         "min-width" => (p, v) => p.MinWidth = Length(v),
@@ -517,7 +526,9 @@ internal static class AttributeParsers
             ("subscript", TextPosition.Subscript), ("sub", TextPosition.Subscript)),
         "word-spacing" => (p, v) => p.X.WordSpacing = Number(v),
         "paragraph-spacing" => (p, v) => p.X.ParagraphSpacing = Length(v),
-        "first-line-indent" => (p, v) => p.X.FirstLineIndent = Length(v),
+        "first-line-indent" => (p, v) => p.X.FirstLineIndent = Number(v),
+        "tab-stops" => (p, v) => p.X.TabStops = TabStops(v),
+        "text-shadow" => (p, v) => p.X.TextShadow = TextShadow(v, colors),
         "max-lines" => (p, v) => p.X.MaxLines = Count(v),
         "ellipsis" => (p, v) => p.X.Ellipsis = v,
         "break-anywhere" => (p, v) => p.X.BreakAnywhere = Bool(v),
@@ -667,6 +678,40 @@ internal static class AttributeParsers
     }
 
     /// <summary>"offset-x offset-y [blur [spread]] [color]", as in CSS box-shadow.</summary>
+    /// <summary>Stops separated by commas: <c>100</c>, <c>center 200</c>, <c>right end .</c> (alignment, position in pt or "end", leader).</summary>
+    private static TabStop[] TabStops(string value)
+    {
+        var stops = new List<TabStop>();
+        foreach (var stop in value.Split(','))
+        {
+            double? position = null;
+            TabAlignment? alignment = null;
+            string? leader = null;
+            foreach (var part in Split(stop))
+            {
+                if (position is null && alignment is null && part.ToLowerInvariant() is "left" or "center" or "right")
+                    alignment = Enum.Parse<TabAlignment>(part, ignoreCase: true);
+                else if (position is null)
+                    position = part.Equals("end", StringComparison.OrdinalIgnoreCase) ? double.PositiveInfinity : Positive(part);
+                else
+                    leader = leader is null ? part : throw new FormatException($"expected '[left|center|right] position [leader]', got '{stop.Trim()}'.");
+            }
+            if (position is null)
+                throw new FormatException($"a tab stop needs a position in '{value}'.");
+            stops.Add(new TabStop(position.Value, alignment ?? (double.IsInfinity(position.Value) ? TabAlignment.Right : TabAlignment.Left), leader));
+        }
+        return [.. stops];
+    }
+
+    /// <summary><c>1 1 #888</c>: offset to the right, offset down, color.</summary>
+    private static TextShadow TextShadow(string value, ColorTable colors)
+    {
+        var parts = Split(value);
+        return parts.Length == 3
+            ? new TextShadow(Number(parts[0]), Number(parts[1]), colors.Parse(parts[2]))
+            : throw new FormatException($"expected 'x y color', got '{value}'.");
+    }
+
     private static BoxShadow Shadow(string value, ColorTable colors)
     {
         var parts = Split(value);
@@ -739,6 +784,24 @@ internal static class AttributeParsers
             ? w
             : throw new FormatException($"unknown weight '{value}' (thin…black or 100–900)."),
     };
+
+    /// <summary>One color for all sides.</summary>
+    private static void SetBorderColor(BoxPatch p, Color color)
+    {
+        p.BorderColor = color;
+        if (p.Extra is { } extra)
+            extra.BorderColors = null;
+    }
+
+    /// <summary>The color of one side (0 = top, then clockwise). The array is replaced, because copies of a patch share it.</summary>
+    private static void SetBorderColor(BoxPatch p, int side, Color? color)
+    {
+        if (color is null)
+            return;
+        var sides = p.Extra?.BorderColors is { } existing ? (Color?[])existing.Clone() : new Color?[4];
+        sides[side] = color;
+        p.X.BorderColors = sides;
+    }
 
     private static (double Width, Color? Color) Border(string value, ColorTable colors)
     {

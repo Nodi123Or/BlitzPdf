@@ -106,8 +106,15 @@ internal sealed class ContentStream : IDisposable
     /// <summary>Concatenates a transformation onto the CTM (<c>a b c d e f cm</c>).</summary>
     public void Transform(double a, double b, double c, double d, double e, double f)
     {
-        Real(a); Real(b); Real(c); Real(d); Real(e); Real(f);
+        Factor(a); Factor(b); Factor(c); Factor(d); Real(e); Real(f);
         _b.Write("cm\n"u8);
+    }
+
+    /// <summary>A scale or rotation: it multiplies large coordinates, so a small one keeps more than three decimals.</summary>
+    private void Factor(double value)
+    {
+        _b.WriteFactor(value);
+        _b.Write((byte)' ');
     }
 
     public void SetLineWidth(double width)
@@ -474,6 +481,14 @@ internal sealed class ContentStream : IDisposable
         _b.Write((byte)'/');
         _b.Write(resourceName);
         _b.Write(" gs\n"u8);
+    }
+
+    /// <summary>Fills with a tiling pattern (from <see cref="PdfDocumentWriter.GetPattern"/>) until the state is restored.</summary>
+    public void SetFillPattern(ReadOnlySpan<byte> resourceName)
+    {
+        _b.Write("/Pattern cs/"u8);
+        _b.Write(resourceName);
+        _b.Write(" scn\n"u8);
     }
 
     /// <summary>Paints a shading over the current clip (<c>/Sh1 sh</c>).</summary>

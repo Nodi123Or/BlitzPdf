@@ -16,6 +16,8 @@ internal sealed class ColumnElement(ElementSource items, double spacing) : Eleme
 
     public override bool IsComplete => _index >= Items.Count;
 
+    public override bool OnlyPageBreakLeft => _index == Items.Count - 1 && Items[_index].OnlyPageBreakLeft;
+
     public override void Reset()
     {
         _index = 0;
@@ -173,6 +175,12 @@ internal sealed class RowElement(IReadOnlyList<RowItem> items, double spacing) :
                 }
                 kind = PlanKind.Partial;
             }
+            if (items[i].Kind == RowItemKind.Relative && plan.TooWideFor(widths[i]))
+            {
+                page.Diagnostics?.Because(
+                    $"Only {widths[i]:0.##} pt of the width are left for item {i + 1} of the row. Make the items next to it narrower, or give them relative widths.");
+                return SpacePlan.Wrap;
+            }
             maxHeight = Math.Max(maxHeight, plan.Height);
         }
         _partial = kind == PlanKind.Partial;
@@ -218,7 +226,14 @@ internal sealed class RowElement(IReadOnlyList<RowItem> items, double spacing) :
         _complete = complete;
     }
 
-    private sealed record State(bool Complete, bool Partial, bool[]? Done, object?[] Items);
+    private sealed record State(bool Complete, bool Partial, bool[]? Done, object?[] Items)
+    {
+        // The result of the last measurement (Partial) is not progress.
+        public bool Equals(State? other) =>
+            other is not null && Complete == other.Complete && Done.AsSpan().SequenceEqual(other.Done) && Items.AsSpan().SequenceEqual(other.Items);
+
+        public override int GetHashCode() => HashCode.Combine(Complete, Items.Length);
+    }
 
     public override object? Snapshot()
     {
@@ -267,12 +282,25 @@ internal sealed class RowElement(IReadOnlyList<RowItem> items, double spacing) :
                 continue;
             var plan = items[i].Element.Measure(page, Math.Max(0, remaining), height);
             if (plan.IsWrap)
+            {
+                if (page.Diagnostics is { } diagnostics)
+                {
+                    // Too narrow, or only too high? Then it does not fit with any height either.
+                    if (items[i].Element.Measure(page, Math.Max(0, remaining), double.PositiveInfinity).IsWrap)
+                        diagnostics.Because($"Only {Math.Max(0, remaining):0.##} pt of the width are left for item {i + 1} of the row.");
+                    diagnostics.Wrapped(items[i].Element, Math.Max(0, remaining), height);
+                }
                 return null;
+            }
             widths[i] = plan.Width;
             remaining -= plan.Width;
         }
         if (remaining < -1e-3)
+        {
+            page.Diagnostics?.Because($"The items of the row need {width - remaining:0.##} pt, but only {width:0.##} pt are available. " +
+                "Make them narrower, or use Relative items.");
             return null;
+        }
         for (var i = 0; i < items.Count; i++)
             if (items[i].Kind == RowItemKind.Relative)
                 widths[i] = relativeTotal > 0 ? Math.Max(0, remaining) * items[i].Size / relativeTotal : 0;
@@ -549,7 +577,13 @@ internal sealed class DynamicElement<TState>(IDynamicComponent<TState> component
         _complete = false;
     }
 
-    private sealed record State(TState Component, bool Complete);
+    private sealed record State(TState Component, bool Complete)
+    {
+        // A component may decide by the page number alone, without changing its state: it counts as progress until it ends.
+        public bool Equals(State? other) => other is not null && Complete && other.Complete;
+
+        public override int GetHashCode() => Complete.GetHashCode();
+    }
 
     public override object? Snapshot() => new State(component.State, _complete);
 

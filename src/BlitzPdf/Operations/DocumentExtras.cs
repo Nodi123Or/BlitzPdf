@@ -118,19 +118,25 @@ internal static class XmpMetadata
         }
     }
 
+    /// <summary>The metadata packet as text; null when the document has none.</summary>
+    public static string? Read(PdfDict catalog)
+    {
+        if (catalog.GetStm("Metadata") is not { } stream)
+            return null;
+        var bytes = stream.Decode();
+        return bytes.AsSpan() switch
+        {
+            [0xFE, 0xFF, ..] => Encoding.BigEndianUnicode.GetString(bytes, 2, bytes.Length - 2),
+            [0xFF, 0xFE, ..] => Encoding.Unicode.GetString(bytes, 2, bytes.Length - 2),
+            [0xEF, 0xBB, 0xBF, ..] => Encoding.UTF8.GetString(bytes, 3, bytes.Length - 3),
+            _ => Encoding.UTF8.GetString(bytes),
+        };
+    }
+
     public static void Extend(PdfDict catalog, PdfDict? info, string fragment)
     {
         ArgumentNullException.ThrowIfNull(fragment);
-        string packet;
-        if (catalog.GetStm("Metadata") is { } existing)
-        {
-            var bytes = existing.Decode();
-            packet = bytes.AsSpan().StartsWith((ReadOnlySpan<byte>)[0xFE, 0xFF])
-                ? Encoding.BigEndianUnicode.GetString(bytes, 2, bytes.Length - 2)
-                : Encoding.UTF8.GetString(bytes);
-        }
-        else
-            packet = Create(info);
+        var packet = Read(catalog) ?? Create(info);
 
         var end = packet.LastIndexOf("</rdf:RDF>", StringComparison.Ordinal);
         if (end < 0)

@@ -53,9 +53,11 @@ internal sealed class ContentInterpreter(PageCapture resources, RenderBackend ba
     {
         public Affine Ctm;
         public Color Fill, Stroke;
+        public CapturedPattern? Pattern;
         public double FillAlpha, StrokeAlpha;
         public StrokeStyle Line;
         public GlyphOutlineCache? Font;
+        public Pdf.EmbeddedFont? Codes;
         public double FontSize, CharSpacing;
     }
 
@@ -69,6 +71,7 @@ internal sealed class ContentInterpreter(PageCapture resources, RenderBackend ba
     private Affine _textMatrix = Affine.Identity;
     private Affine _lineMatrix = Affine.Identity;
     private int _formDepth;
+    private Affine _base = Affine.Identity; // the coordinates the current stream started with: patterns lie in them
 
     // The operands of a text-showing operator: glyphs, and for each the adjustment (1/1000 em) that precedes it.
     private ushort[] _glyphs = new ushort[256];
@@ -91,6 +94,7 @@ internal sealed class ContentInterpreter(PageCapture resources, RenderBackend ba
             StrokeAlpha = 1,
             Line = new StrokeStyle { Width = 1, MiterLimit = 10 },
         };
+        _base = baseTransform;
         _depth = 0;
         _path.Clear();
         _pendingClip = 0;
@@ -360,7 +364,7 @@ internal sealed class ContentInterpreter(PageCapture resources, RenderBackend ba
         OpB = 'b', OpBStar = 'b' | '*' << 8, OpN = 'n', OpBigW = 'W', OpBigWStar = 'W' | '*' << 8, OpBt = 'B' | 'T' << 8,
         OpEt = 'E' | 'T' << 8, OpTf = 'T' | 'f' << 8, OpTm = 'T' | 'm' << 8, OpTd = 'T' | 'd' << 8, OpTc = 'T' | 'c' << 8,
         OpTw = 'T' | 'w' << 8, OpTj = 'T' | 'j' << 8, OpBigTj = 'T' | 'J' << 8, OpDo = 'D' | 'o' << 8, OpGs = 'g' | 's' << 8,
-        OpSh = 's' | 'h' << 8, OpV = 'v', OpY = 'y';
+        OpScn = 's' | 'c' << 8 | 'n' << 16, OpSh = 's' | 'h' << 8, OpV = 'v', OpY = 'y';
 
     private void Execute(int op, ReadOnlySpan<double> a, ReadOnlySpan<byte> name)
     {
@@ -374,6 +378,7 @@ internal sealed class ContentInterpreter(PageCapture resources, RenderBackend ba
                 break;
             case OpRg when a.Length >= 3:
                 _gs.Fill = ToColor(a[0], a[1], a[2]);
+                _gs.Pattern = null;
                 break;
             case OpQ:
                 if (_depth == _stack.Length)
@@ -466,6 +471,10 @@ internal sealed class ContentInterpreter(PageCapture resources, RenderBackend ba
                 break;
             case OpG when a.Length >= 1:
                 _gs.Fill = ToColor(a[0], a[0], a[0]);
+                _gs.Pattern = null;
+                break;
+            case OpScn:
+                _gs.Pattern = resources.Pattern(name);
                 break;
             case OpBigG when a.Length >= 1:
                 _gs.Stroke = ToColor(a[0], a[0], a[0]);
@@ -476,7 +485,7 @@ internal sealed class ContentInterpreter(PageCapture resources, RenderBackend ba
             case OpEt:
                 break;
             case OpTf when a.Length >= 1:
-                _gs.Font = resources.Font(name);
+                (_gs.Font, _gs.Codes) = resources.Font(name);
                 _gs.FontSize = a[0];
                 break;
             case OpTm when a.Length >= 6:
@@ -521,6 +530,11 @@ internal sealed class ContentInterpreter(PageCapture resources, RenderBackend ba
     {
         if (close)
             _path.ClosePath();
+        if (fill && _gs.Pattern is { } pattern && !_path.IsEmpty)
+        {
+            FillWithPattern(pattern, evenOdd); // BlitzPdf neither strokes nor clips with the same path
+            return;
+        }
         if (!_path.IsEmpty)
         {
             if (fill && stroke)
@@ -558,9 +572,25 @@ internal sealed class ContentInterpreter(PageCapture resources, RenderBackend ba
         {
             x -= _adjust[i] * thousandth;
             _offsets[i] = x;
+            if (_glyphs[i] >= face.NumGlyphs)
+                _glyphs[i] = _gs.Codes!.GlyphOf(_glyphs[i]);
             x += face.GetAdvance(_glyphs[i]) * unit + spacing;
         }
         x -= trailing * thousandth;
+
+        if (face.Colors is { } colors)
+        {
+            // Emoji are empty glyphs in the text; their drawing follows as a form.
+            var kept = 0;
+            for (var i = 0; i < count; i++)
+            {
+                if (colors.Contains(_glyphs[i]))
+                    continue;
+                (_glyphs[kept], _offsets[kept]) = (_glyphs[i], _offsets[i]);
+                kept++;
+            }
+            count = kept;
+        }
 
         if (count > 0 && _gs.FillAlpha > 0)
             backend.DrawGlyphs(font, size, _textMatrix.Then(_gs.Ctm), _glyphs.AsSpan(0, count), _offsets.AsSpan(0, count), _gs.Fill, _gs.FillAlpha);
@@ -578,8 +608,66 @@ internal sealed class ContentInterpreter(PageCapture resources, RenderBackend ba
         if (resources.Form(name) is not { } form || _formDepth >= MaxFormDepth)
             return;
 
-        // A form runs in a copy of the graphics state, clipped to its bounding box.
+        Draw(form);
+    }
+
+    private const int MaxTiles = 1_000_000;
+
+    /// <summary>Draws the tiles that touch the path, clipped to it.</summary>
+    private void FillWithPattern(CapturedPattern pattern, bool evenOdd)
+    {
         var saved = _gs;
+        var place = pattern.Matrix.Then(_base);
+        double minX = double.PositiveInfinity, minY = double.PositiveInfinity, maxX = double.NegativeInfinity, maxY = double.NegativeInfinity;
+        var determinant = place.A * place.D - place.B * place.C;
+        var coords = _path.Coords;
+        for (var i = 0; i + 1 < coords.Length; i += 2)
+        {
+            // The point in the coordinates of the tiles.
+            var dx = _gs.Ctm.X(coords[i], coords[i + 1]) - place.E;
+            var dy = _gs.Ctm.Y(coords[i], coords[i + 1]) - place.F;
+            var x = (dx * place.D - dy * place.C) / determinant;
+            var y = (dy * place.A - dx * place.B) / determinant;
+            (minX, maxX) = (Math.Min(minX, x), Math.Max(maxX, x));
+            (minY, maxY) = (Math.Min(minY, y), Math.Max(maxY, y));
+        }
+        backend.Save();
+        backend.Clip(_path, _gs.Ctm, evenOdd);
+        _path.Clear();
+        _pendingClip = 0;
+        var tile = pattern.Tile;
+        var (firstX, lastX) = (Math.Floor(minX / tile.Width + 1e-6), Math.Ceiling(maxX / tile.Width - 1e-6));
+        var (firstY, lastY) = (Math.Floor(minY / tile.Height + 1e-6), Math.Ceiling(maxY / tile.Height - 1e-6));
+        if (_formDepth < MaxFormDepth && (lastX - firstX) * (lastY - firstY) <= MaxTiles)
+        {
+            for (var row = firstY; row < lastY; row++)
+            {
+                for (var column = firstX; column < lastX; column++)
+                {
+                    _gs = new GState
+                    {
+                        Ctm = new Affine(1, 0, 0, 1, column * tile.Width, row * tile.Height).Then(place),
+                        Fill = Color.Black,
+                        Stroke = Color.Black,
+                        FillAlpha = 1,
+                        StrokeAlpha = 1,
+                        Line = new StrokeStyle { Width = 1, MiterLimit = 10 },
+                    };
+                    Draw(tile);
+                }
+            }
+        }
+        backend.Restore();
+        _gs = saved;
+    }
+
+    /// <summary>Draws a form or the tile of a pattern in a copy of the graphics state, clipped to its bounding box.</summary>
+    private void Draw(CapturedForm form)
+    {
+        var saved = _gs;
+        var savedBase = _base;
+        _base = _gs.Ctm;
+        _gs.Pattern = null;
         var savedDepth = _depth;
         var (savedText, savedLine) = (_textMatrix, _lineMatrix);
         backend.Save();
@@ -598,6 +686,7 @@ internal sealed class ContentInterpreter(PageCapture resources, RenderBackend ba
         }
         backend.Restore();
         _gs = saved;
+        _base = savedBase;
         (_textMatrix, _lineMatrix) = (savedText, savedLine);
         _path.Clear();
         _pendingClip = 0;

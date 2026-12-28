@@ -70,7 +70,7 @@ internal static class TextShaper
                     if (g != 0)
                     {
                         ref var previous = ref glyphs[count - 1]; // run != null, so there is a previous glyph
-                        if (count > runStart && (previous.Flags & (GlyphFlags.Newline | GlyphFlags.SoftHyphen)) == 0)
+                        if (count > runStart && (previous.Flags & (GlyphFlags.Newline | GlyphFlags.SoftHyphen | GlyphFlags.Invisible)) == 0)
                             previous.KernUnits = checked((short)primary.GetKerning(previous.Glyph, g));
                         glyphs[count++] = new ShapedGlyph(c, c == ' ' ? GlyphFlags.Space : GlyphFlags.None, g);
                         continue;
@@ -78,10 +78,10 @@ internal static class TextShaper
                 }
                 if (char.IsHighSurrogate(c) && i + 1 < text.Length && char.IsLowSurrogate(text[i + 1]))
                     cp = char.ConvertToUtf32(c, text[++i]);
-                if (c == '\r')
-                    continue;
+                if (c == '\r' && NextCharacter(spans, s, i) == '\n')
+                    continue; // CR LF is one line break, also when the parts of the text meet between the two
 
-                if (c == '\n')
+                if (IsLineBreak(c))
                 {
                     run ??= StartRun(primary);
                     glyphs[count++] = new ShapedGlyph { Glyph = 0, CodePoint = '\n', Flags = GlyphFlags.Newline };
@@ -89,7 +89,18 @@ internal static class TextShaper
                 }
 
                 if (c == '\t')
+                {
+                    if (spans[0].Style.HasTabs)
+                    {
+                        runs.Add(new GlyphRun(primary, style, span.Link, span.IsSectionLink) { IsTab = true });
+                        runStarts.Add(count);
+                        runStart = count;
+                        run = null; // the text after it starts a run of its own
+                        glyphs[count++] = new ShapedGlyph('\t', GlyphFlags.Tab | GlyphFlags.BreakAfter, 0);
+                        continue;
+                    }
                     cp = ' ';
+                }
 
                 if (cp == 0x00AD)
                 {
@@ -102,8 +113,8 @@ internal static class TextShaper
                     continue;
                 }
 
-                // Scripts that join, reorder or run right to left (never reached by Latin, Greek or Cyrillic text).
-                if (cp >= 0x0590 && ComplexTextShaper.IsComplex(cp))
+                // Emoji of several characters, and scripts that join, reorder or run right to left (never reached by Latin, Greek or Cyrillic text).
+                if (cp >= 0x0590 && (ComplexTextShaper.IsComplex(cp) || EmojiSequence.IsPart(cp) || (cp == 0x200D && i > 0 && text[i - 1] >= 0x2190)))
                     return Complex(spans, library, runs);
 
                 var face = primary;
@@ -122,6 +133,14 @@ internal static class TextShaper
                     }
                 }
 
+                if (cp == 0x200B || (glyph == 0 && IsIgnorable(cp)))
+                {
+                    // Nothing to show: drawn, it would be an empty box and stay in the copied text.
+                    run ??= StartRun(primary);
+                    glyphs[count++] = new ShapedGlyph(cp, GlyphFlags.Invisible, 0);
+                    continue;
+                }
+
                 if (run is null || run.Face != face)
                     run = StartRun(face);
 
@@ -129,7 +148,7 @@ internal static class TextShaper
                 if (count > runStart)
                 {
                     ref var prev = ref glyphs[count - 1];
-                    if ((prev.Flags & (GlyphFlags.Newline | GlyphFlags.SoftHyphen)) == 0)
+                    if ((prev.Flags & (GlyphFlags.Newline | GlyphFlags.SoftHyphen | GlyphFlags.Invisible)) == 0)
                     {
                         var units = face.GetKerning(prev.Glyph, glyph);
                         if (units != 0)
@@ -187,6 +206,23 @@ internal static class TextShaper
         return result;
     }
 
+    /// <summary>
+    /// Characters that always end a line (UAX #14, classes BK, CR, LF and NL): LF, CR, vertical tab, form feed, NEL and
+    /// the line and paragraph separators.
+    /// </summary>
+    internal static bool IsLineBreak(char c) => c is >= '\n' and <= '\r' or '\u0085' or '\u2028' or '\u2029';
+
+    /// <summary>The character after position <paramref name="index"/> of a part, or the first one of the next part; '\0' = none.</summary>
+    internal static char NextCharacter(ReadOnlySpan<TextSpan> spans, int part, int index)
+    {
+        if (index + 1 < spans[part].Text.Length)
+            return spans[part].Text[index + 1];
+        for (var s = part + 1; s < spans.Length && spans[s].Inline is null; s++)
+            if (spans[s].Text.Length > 0)
+                return spans[s].Text[0];
+        return '\0';
+    }
+
     private static ShapedParagraph Complex(ReadOnlySpan<TextSpan> spans, FontLibrary library, List<GlyphRun> runs)
     {
         runs.Clear(); // do not keep fonts and styles alive
@@ -241,18 +277,28 @@ internal static class TextShaper
 
     /// <summary>
     /// Simplified UAX #14: break after spaces, after hyphens between letters, after '/', '?', '!'
-    /// and em dashes; never inside a word, before punctuation or after an opening bracket.
+    /// and em dashes; never inside a word, before punctuation or after an opening bracket. Chinese and Japanese text has
+    /// rules of its own (<see cref="CjkLineBreak"/>).
     /// </summary>
     internal static void MarkBreakOpportunities(ShapedGlyph[] g, int count)
     {
         for (var i = 0; i < count - 1; i++)
         {
             var cp = g[i].CodePoint;
+            var next = g[i + 1].CodePoint;
             // Letters, digits and most punctuation never allow a break: only a space, '!', '-', '/', '?' (all up to
-            // '?') and the dashes and spaces from U+2000 on can.
+            // '?') and the dashes and spaces from U+2000 on can. Chinese and Japanese characters can, on either side.
+            if (cp is > '?' and < 0x2000 && next < 0x2E80)
+                continue;
+            if (CjkLineBreak.MayApply(cp, next) && (g[i].Flags & (GlyphFlags.Space | GlyphFlags.Newline)) == 0
+                && CjkLineBreak.Between(cp, next) is { } between)
+            {
+                if (between && (g[i + 1].Flags & (GlyphFlags.Space | GlyphFlags.Newline)) == 0)
+                    g[i].Flags |= GlyphFlags.BreakAfter;
+                continue;
+            }
             if (cp is > '?' and < 0x2000)
                 continue;
-            var next = g[i + 1].CodePoint;
             var nextIsSpace = (g[i + 1].Flags & GlyphFlags.Space) != 0;
             var allowed = false;
 
@@ -267,7 +313,7 @@ internal static class TextShaper
             }
             else if (cp is '\u2014')                                          // B2: em dash
             {
-                allowed = !nextIsSpace;
+                allowed = !nextIsSpace && next != '\u2014'; // a dash made of two characters stays whole
             }
             else if (cp is '?' or '!')                                        // EX: after '?'/'!' (e.g. URL "a?id=1")
             {
@@ -297,6 +343,7 @@ internal static class TextShaper
 
     /// <summary>Control and invisible characters for which no fallback font is looked up.</summary>
     internal static bool IsIgnorable(int cp) =>
-        cp < 0x20 || cp is >= 0x7F and < 0xA0 or 0x200B or 0x200C or 0x200D or 0xFEFF or 0x00AD ||
+        cp < 0x20 || cp is >= 0x7F and < 0xA0 or 0x200B or 0x200C or 0x200D or 0xFEFF or 0x00AD
+            or >= 0xFE00 and <= 0xFE0F or >= 0xE0000 and <= 0xE0FFF || // variation selectors, tags
         (cp <= 0xFFFF && CharUnicodeInfo.GetUnicodeCategory((char)cp) == UnicodeCategory.Format);
 }

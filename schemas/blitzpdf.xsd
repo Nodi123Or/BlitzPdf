@@ -36,6 +36,8 @@
     <xs:attribute name="word-spacing" type="xs:string" />
     <xs:attribute name="paragraph-spacing" type="xs:string" />
     <xs:attribute name="first-line-indent" type="xs:string" />
+    <xs:attribute name="tab-stops" type="xs:string" />
+    <xs:attribute name="text-shadow" type="xs:string" />
     <xs:attribute name="max-lines" type="xs:string" />
     <xs:attribute name="ellipsis" type="xs:string" />
     <xs:attribute name="break-anywhere" type="xs:string" />
@@ -64,6 +66,8 @@
     <xs:attribute name="word-spacing" type="xs:string" />
     <xs:attribute name="paragraph-spacing" type="xs:string" />
     <xs:attribute name="first-line-indent" type="xs:string" />
+    <xs:attribute name="tab-stops" type="xs:string" />
+    <xs:attribute name="text-shadow" type="xs:string" />
     <xs:attribute name="max-lines" type="xs:string" />
     <xs:attribute name="ellipsis" type="xs:string" />
     <xs:attribute name="break-anywhere" type="xs:string" />
@@ -642,6 +646,8 @@
     <xs:attributeGroup ref="box" />
     <xs:attribute name="columns" type="xs:string" use="required" />
     <xs:attribute name="extend-last-cells" type="xs:boolean" />
+    <!-- a table wider than the page: how many first columns are repeated in each of its parts -->
+    <xs:attribute name="split-columns" type="xs:nonNegativeInteger" />
   </xs:complexType>
 
   <!-- <tr>/<thead>: attributes are defaults for their cells -->

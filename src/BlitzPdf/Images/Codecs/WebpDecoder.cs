@@ -60,6 +60,16 @@ internal static class WebpDecoder
         throw Error("no image data.");
     }
 
+    /// <summary>The colour profile of an extended file, or null.</summary>
+    public static byte[]? ColorProfile(ReadOnlySpan<byte> data)
+    {
+        var pos = 12;
+        while (NextChunk(data, ref pos, out var fourCc, out var payload))
+            if (fourCc == 0x50434349) // "ICCP"
+                return payload.ToArray();
+        return null;
+    }
+
     /// <summary>Decodes to RGBA with straight alpha.</summary>
     public static byte[] Decode(ReadOnlySpan<byte> data, out int width, out int height)
     {

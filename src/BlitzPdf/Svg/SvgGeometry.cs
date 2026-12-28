@@ -58,6 +58,103 @@ internal sealed class SvgPath
 
     public void ClosePath() => _ops.Add(Close);
 
+    /// <summary>Operations that end inside a segment of the source (an arc becomes several curves): not a place for a marker.</summary>
+    private HashSet<int>? _joints;
+
+    /// <summary>
+    /// The points where markers go, with the angle (degrees) of the path there: halfway between the direction the path
+    /// arrives in and the one it leaves in (SVG 2, 13.7.4).
+    /// </summary>
+    public List<(double X, double Y, double Angle)> Vertices()
+    {
+        var points = new List<(double X, double Y, double? In, double? Out)>();
+        double x = 0, y = 0, startX = 0, startY = 0;
+        var start = 0;
+        double? arriving = null;
+        var c = 0;
+        for (var i = 0; i < _ops.Count; i++)
+        {
+            switch (_ops[i])
+            {
+                case Move:
+                    (x, y) = (_coords[c], _coords[c + 1]);
+                    (startX, startY) = (x, y);
+                    start = points.Count;
+                    points.Add((x, y, null, null));
+                    arriving = null;
+                    c += 2;
+                    break;
+                case Line:
+                {
+                    var (toX, toY) = (_coords[c], _coords[c + 1]);
+                    var angle = Direction(x, y, toX, toY);
+                    Leave(angle);
+                    Arrive(toX, toY, angle);
+                    c += 2;
+                    break;
+                }
+                case Cubic:
+                {
+                    var (x1, y1, x2, y2, toX, toY) = (_coords[c], _coords[c + 1], _coords[c + 2], _coords[c + 3], _coords[c + 4], _coords[c + 5]);
+                    if (points.Count > 0 && _joints?.Contains(i - 1) != true)
+                        Leave(Direction(x, y, x1, y1) ?? Direction(x, y, x2, y2) ?? Direction(x, y, toX, toY));
+                    var angle = Direction(x2, y2, toX, toY) ?? Direction(x1, y1, toX, toY) ?? Direction(x, y, toX, toY);
+                    if (_joints?.Contains(i) == true)
+                        (x, y, arriving) = (toX, toY, angle);
+                    else
+                        Arrive(toX, toY, angle);
+                    c += 6;
+                    break;
+                }
+                default:
+                {
+                    var angle = Direction(x, y, startX, startY) ?? arriving;
+                    if (points.Count == 0)
+                        break;
+                    Leave(angle);
+                    // The path closes: its first and last points are the same place with the same direction.
+                    var first = points[start];
+                    points[start] = first with { In = angle };
+                    Arrive(startX, startY, angle);
+                    points[^1] = points[^1] with { Out = first.Out };
+                    break;
+                }
+            }
+        }
+        return [.. points.Select(p => (p.X, p.Y, Middle(p.In, p.Out)))];
+
+        void Leave(double? angle)
+        {
+            // A segment without length has the direction of its neighbor.
+            if (points.Count > 0 && points[^1].Out is null)
+                points[^1] = points[^1] with { Out = angle ?? points[^1].In };
+        }
+
+        void Arrive(double toX, double toY, double? angle)
+        {
+            arriving = angle ?? arriving;
+            (x, y) = (toX, toY);
+            points.Add((x, y, arriving, null));
+        }
+
+        static double? Direction(double x1, double y1, double x2, double y2) =>
+            Math.Abs(x2 - x1) < 1e-9 && Math.Abs(y2 - y1) < 1e-9 ? null : Math.Atan2(y2 - y1, x2 - x1) * 180 / Math.PI;
+
+        static double Middle(double? arriving, double? leaving)
+        {
+            if (arriving is not { } a)
+                return leaving ?? 0;
+            if (leaving is not { } b)
+                return a;
+            var turn = (b - a) % 360;
+            if (turn > 180)
+                turn -= 360;
+            else if (turn < -180)
+                turn += 360;
+            return a + turn / 2;
+        }
+    }
+
     /// <summary>Bounds of all points (control points included: never smaller than the shape).</summary>
     public (double X, double Y, double Width, double Height) Bounds()
     {
@@ -397,6 +494,8 @@ internal sealed class SvgPath
             var c2 = Point(cosB + k * sinB, sinB - k * cosB);
             var end = i == segments - 1 ? (x2, y2) : Point(cosB, sinB);
             p.CubicTo(c1.X, c1.Y, c2.X, c2.Y, end.Item1, end.Item2);
+            if (i < segments - 1)
+                (p._joints ??= []).Add(p._ops.Count - 1);
             a = b;
         }
 

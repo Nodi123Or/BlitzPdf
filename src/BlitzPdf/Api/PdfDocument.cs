@@ -112,8 +112,9 @@ public sealed partial class PdfDocument
         new Dictionary<string, IReadOnlyList<ContentPosition>>();
 
     /// <summary>
-    /// One document made of the pages of several, in the given order. Every part keeps its own text style and fonts;
-    /// metadata and settings are those of the first document.
+    /// One document made of the pages of several, in the given order. Every part keeps its own text style, fonts and
+    /// section names (a link leads to the section of its own part, or to another part if its own has none with that
+    /// name); metadata and settings are those of the first document.
     /// </summary>
     /// <param name="continuousPageNumbers">
     /// true: pages are numbered through the whole result. false (default): every document keeps its own numbering and
@@ -136,8 +137,20 @@ public sealed partial class PdfDocument
                 document.Info.CopyTo(merged.Info);
                 document.CopyStandardsTo(merged);
             }
+            // Sections belong to their document, also in one that was merged before (its parts stay inside this one).
+            var whole = new SectionScope(null);
+            var parts = new Dictionary<SectionScope, SectionScope>();
             for (var i = 0; i < document._pages.Count; i++)
-                merged._pages.Add(document._pages[i].For(document, restart: i == 0 && !continuousPageNumbers));
+                merged._pages.Add(document._pages[i].For(document, ScopeOf(document._pages[i].Scope), restart: i == 0 && !continuousPageNumbers));
+
+            SectionScope ScopeOf(SectionScope? scope)
+            {
+                if (scope is null)
+                    return whole;
+                if (!parts.TryGetValue(scope, out var part))
+                    parts[scope] = part = new SectionScope(ScopeOf(scope.Parent));
+                return part;
+            }
             merged._usesSectionPages |= document._usesSectionPages;
         }
         return merged ?? throw new ArgumentException("There are no documents to merge.", nameof(documents));
@@ -187,6 +200,7 @@ public sealed partial class PdfDocument
         ApplyStandards(writer);
         DocumentRenderer.Render(writer, BuildSections(), trace, state, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
+        MissingCharacters = writer.MissingCharacters();
         writer.Close();
 
         var positions = new Dictionary<string, IReadOnlyList<ContentPosition>>(state.Positions.Count, StringComparer.Ordinal);
@@ -194,6 +208,18 @@ public sealed partial class PdfDocument
             positions[id] = list;
         CapturedPositions = positions;
     }
+
+    /// <summary>
+    /// The characters that no font had when the document was last written or turned into images: they are drawn as empty
+    /// boxes. Empty before that, and when nothing is missing. To stop with an error at the first one instead, use
+    /// <see cref="FontLibrary.ThrowOnMissingGlyphs"/>.
+    /// </summary>
+    /// <example><code>
+    /// var pdf = document.ToArray();
+    /// foreach (var missing in document.MissingCharacters)
+    ///     logger.LogWarning("No font for {Character}", missing);
+    /// </code></example>
+    public IReadOnlyList<MissingCharacter> MissingCharacters { get; private set; } = [];
 
     /// <summary>Set by the live preview: records where every box is drawn.</summary>
     internal Preview.PreviewInspector? Inspector { get; set; }
@@ -218,21 +244,15 @@ public sealed partial class PdfDocument
         return buffer.ToArray();
     }
 
-    /// <summary>Saves the PDF to a file (an existing file is overwritten). When it is canceled, no unfinished file stays behind.</summary>
+    /// <summary>
+    /// Saves the PDF to a file. An existing file is replaced only after the new one was written completely: after an
+    /// error or a cancellation it still has its old content, and no unfinished file stays behind.
+    /// </summary>
     /// <param name="cancellationToken">Stops the work, between two pages, with an <see cref="OperationCanceledException"/>.</param>
     public void Save(string path, CancellationToken cancellationToken = default)
     {
-        cancellationToken.ThrowIfCancellationRequested(); // before an existing file is touched
-        try
-        {
-            using var file = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 16);
-            WriteTo(file, cancellationToken);
-        }
-        catch (OperationCanceledException)
-        {
-            File.Delete(path);
-            throw;
-        }
+        cancellationToken.ThrowIfCancellationRequested();
+        AtomicFile.Write(path, file => WriteTo(file, cancellationToken));
     }
 
     /// <summary>
@@ -370,13 +390,17 @@ public sealed class Page
     /// <summary>The document this section was merged from (its style and fonts apply), or null.</summary>
     internal PdfDocument? Source { get; private set; }
 
+    /// <summary>The merged document that the names of sections on these pages belong to; null = not merged.</summary>
+    internal SectionScope? Scope { get; private set; }
+
     private bool _restart;
 
     /// <summary>A copy of this section that belongs to another document (see <see cref="PdfDocument.Merge(PdfDocument[])"/>).</summary>
-    internal Page For(PdfDocument source, bool restart)
+    internal Page For(PdfDocument source, SectionScope scope, bool restart)
     {
         var copy = (Page)MemberwiseClone();
         copy.Source = Source ?? source;
+        copy.Scope = scope;
         copy._restart = restart;
         return copy;
     }
@@ -431,6 +455,7 @@ public sealed class Page
                 }
                 : null,
             RestartPageNumbers = RestartPageNumbers || _restart,
+            Scope = Scope,
             Header = Header.IsEmpty ? null : Header.Build(context),
             Content = Content.Build(context),
             Footer = Footer.IsEmpty ? null : Footer.Build(context),

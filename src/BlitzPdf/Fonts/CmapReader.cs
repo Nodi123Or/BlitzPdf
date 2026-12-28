@@ -86,6 +86,42 @@ internal static class CmapReader
         return map;
     }
 
+    /// <summary>The pairs of a character and a variation selector (format 14), with their glyph; 0 = the usual one of the character.</summary>
+    public static Dictionary<(int, int), int> ReadVariations(ReadOnlySpan<byte> cmap)
+    {
+        var result = new Dictionary<(int, int), int>();
+        try
+        {
+            for (var i = 0; i < BinaryPrimitives.ReadUInt16BigEndian(cmap[2..]); i++)
+            {
+                var offset = BinaryPrimitives.ReadInt32BigEndian(cmap[(4 + 8 * i + 4)..]);
+                if (BinaryPrimitives.ReadUInt16BigEndian(cmap[offset..]) != 14)
+                    continue;
+                var s = cmap[offset..];
+                var selectors = BinaryPrimitives.ReadInt32BigEndian(s[6..]);
+                for (var r = 0; r < selectors; r++)
+                {
+                    var record = s[(10 + 11 * r)..];
+                    var selector = U24(record);
+                    if (BinaryPrimitives.ReadInt32BigEndian(record[3..]) is not 0 and var usual)
+                        for (var k = 0; k < BinaryPrimitives.ReadInt32BigEndian(s[usual..]); k++)
+                            for (int first = U24(s[(usual + 4 + 4 * k)..]), n = 0; n <= s[usual + 4 + 4 * k + 3]; n++)
+                                result[(first + n, selector)] = 0;
+                    if (BinaryPrimitives.ReadInt32BigEndian(record[7..]) is not 0 and var own)
+                        for (var k = 0; k < BinaryPrimitives.ReadInt32BigEndian(s[own..]); k++)
+                            result[(U24(s[(own + 4 + 5 * k)..]), selector)] = BinaryPrimitives.ReadUInt16BigEndian(s[(own + 4 + 5 * k + 3)..]);
+                }
+            }
+        }
+        catch (Exception e) when (e is ArgumentOutOfRangeException or IndexOutOfRangeException)
+        {
+            // A damaged table: what was read so far.
+        }
+        return result;
+
+        static int U24(ReadOnlySpan<byte> s) => s[0] << 16 | s[1] << 8 | s[2];
+    }
+
     private static void ReadFormat4(ReadOnlySpan<byte> s, GlyphMap map, bool symbol)
     {
         var segCount = BinaryPrimitives.ReadUInt16BigEndian(s[6..]) / 2;

@@ -82,7 +82,7 @@ public sealed class Image
                 prepared = new PdfImageData
                 {
                     Format = prepared.Format, Width = prepared.Width, Height = prepared.Height, DpiX = prepared.DpiX, DpiY = prepared.DpiY,
-                    Data = prepared.Data, Entries = prepared.Entries, Orientation = orientation,
+                    Data = prepared.Data, Entries = prepared.Entries, Orientation = orientation, ColorProfile = prepared.ColorProfile,
                 };
             }
             _prepared = prepared;
@@ -331,7 +331,7 @@ public sealed class Image
             rgba = Codecs.ImageResampler.Resize(rgba, w, h, width, height);
         // A downscaled JPEG stays a JPEG: stored losslessly it would be larger than the original.
         var jpegQuality = quality == 0 && Format == ImageFormat.Jpeg ? JpegReencodeQuality : quality;
-        var variant = Codecs.PdfImageEncoder.Encode(rgba, width, height, jpegQuality, Format, DpiX, DpiY);
+        var variant = Codecs.PdfImageEncoder.Encode(rgba, width, height, jpegQuality, Format, DpiX, DpiY, original.ColorProfile);
 
         var keepOriginal = variant.Data.Length + (variant.Alpha?.Length ?? 0) >= original.Data.Length + (original.Alpha?.Length ?? 0);
         var result = keepOriginal ? original : variant;
@@ -412,6 +412,9 @@ internal sealed class PdfImageData
 
     /// <summary>Alpha channel (8 bits, zlib) for /SMask, or null if the image is opaque.</summary>
     public byte[]? Alpha { get; init; }
+
+    /// <summary>Colour profile (ICC) of the image, or null when its colours are the plain ones of the colour space.</summary>
+    public byte[]? ColorProfile { get; init; }
 
     /// <summary>
     /// EXIF orientation (1–8) of a JPEG that is embedded unchanged: the writer turns it when it is drawn.

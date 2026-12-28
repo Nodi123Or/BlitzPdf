@@ -36,6 +36,35 @@ internal sealed class PdfReader
 
     public PdfIndirect CatalogRef { get; }
 
+    /// <summary>Where the newest cross-reference section starts.</summary>
+    public long StartXref { get; private set; }
+
+    /// <summary>The newest cross-reference section is a stream, not a table.</summary>
+    public bool HasCrossReferenceStream { get; private set; }
+
+    /// <summary>
+    /// The file can be extended as it is: its cross-reference data is right, and no object number was used twice
+    /// (references are written with generation 0).
+    /// </summary>
+    public bool CanAppend
+    {
+        get
+        {
+            if (_recovered || _base != 0 || CatalogRef.Source is null)
+                return false;
+            for (var i = 0; i < _type.Length; i++)
+                if (_type[i] == InUse && _field2[i] != 0)
+                    return false;
+            return true;
+        }
+    }
+
+    /// <summary>One more than the highest object number.</summary>
+    public int Size => (int)Math.Clamp(Trailer.GetInt("Size"), Math.Max(1, _type.AsSpan().LastIndexOfAnyExcept(Unset) + 1), int.MaxValue / 2);
+
+    /// <summary>The object with this value; null if the value is part of another object.</summary>
+    public PdfIndirect? Find(PdfDict value) => Array.Find(_objects, o => o is not null && o.IsLoaded && ReferenceEquals(o.Value, value));
+
     private sealed class ObjectStream(byte[] data, int first, int[] numbers, int[] offsets)
     {
         public readonly byte[] Data = data;
@@ -379,6 +408,7 @@ internal sealed class PdfReader
         var parser = new PdfParser(data, tailStart + marker + 9, data.Length, null);
         if (!parser.TryReadUInt(out var offset))
             throw new PdfOperationException("No startxref offset.");
+        StartXref = offset;
 
         PdfDict? trailer = null;
         var visited = new HashSet<long>();
@@ -387,7 +417,10 @@ internal sealed class PdfReader
         {
             var section = ReadSection(next, out var previous);
             if (trailer is null)
+            {
                 trailer = section;
+                HasCrossReferenceStream = section.GetName("Type") == "XRef";
+            }
             else
                 Complete(trailer, section);
             next = previous;

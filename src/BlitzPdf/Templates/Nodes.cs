@@ -389,9 +389,14 @@ internal sealed class TableNode(SourceLocation location, PatchProgram patch, str
 {
     public bool ExtendLastCells { get; init; }
 
+    /// <summary>How many columns are repeated when the table is wider than its space; -1 = it is not split.</summary>
+    public int SplitColumns { get; init; } = -1;
+
     protected override void Fill(Box box, Scope? scope, RenderContext ctx) => box.Table(table =>
     {
         table.Columns(columns);
+        if (SplitColumns >= 0)
+            table.SplitColumns(SplitColumns);
         table.ExtendLastCellsToBottom = ExtendLastCells;
         EmitAll(children, new TableEmitter(table, false), scope, ctx);
     });

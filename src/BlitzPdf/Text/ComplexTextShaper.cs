@@ -22,7 +22,7 @@ internal sealed class ComplexGlyphs
     /// <summary>Index in <see cref="Text"/> of the first character each glyph came from.</summary>
     public required int[] Clusters { get; init; }
 
-    /// <summary>The text of the paragraph ('\r' removed, tabs as spaces, U+FFFC for an element in the line).</summary>
+    /// <summary>The text of the paragraph (every line break as '\n', tabs as spaces, U+FFFC for an element in the line).</summary>
     public required string Text { get; init; }
 
     /// <summary>The base direction of the (first) paragraph is right to left.</summary>
@@ -74,9 +74,14 @@ internal static class ComplexTextShaper
             }
             else
             {
-                foreach (var c in spans[s].Text)
-                    if (c != '\r')
-                        text[n++] = c == '\t' ? ' ' : c;
+                var part = spans[s].Text;
+                for (var i = 0; i < part.Length; i++)
+                {
+                    var c = part[i];
+                    if (c == '\r' && TextShaper.NextCharacter(spans, s, i) == '\n')
+                        continue;
+                    text[n++] = c == '\t' && !spans[0].Style.HasTabs ? ' ' : TextShaper.IsLineBreak(c) ? '\n' : c;
+                }
             }
             spanEnds[s] = n;
         }
@@ -177,6 +182,19 @@ internal static class ComplexTextShaper
                 continue;
             }
 
+            if (c == '\t')
+            {
+                runs.Add(new GlyphRun(primary, style, span.Link, span.IsSectionLink) { IsTab = true });
+                runStarts.Add(count);
+                run = null; // the text after it starts a run of its own
+                Reserve(1);
+                glyphLevels[count] = levels[i];
+                clusters[count] = i;
+                glyphs[count++] = new ShapedGlyph('\t', GlyphFlags.Tab | GlyphFlags.BreakAfter, 0);
+                i++;
+                continue;
+            }
+
             if (c == '\n' || c == '\u00AD')
             {
                 if (run is null || runSpan != spanIndex || run.Face != primary)
@@ -209,14 +227,27 @@ internal static class ComplexTextShaper
                 scriptIndex++;
             var limit = Math.Min(spanEnd, scripts[scriptIndex].End);
             var level = levels[i];
-            var face = FaceFor(library, style, primary, null, CodePointAt(chars, i, out var length));
-            var end = i + length;
-            while (end < limit && levels[end] == level && chars[end] != '\n' && chars[end] != '\u00AD' && !(removed is not null && removed[end]))
+            var end = Unit(chars, i, null, out var face);
+            while (end < limit && levels[end] == level && chars[end] != '\n' && chars[end] != '\t' && chars[end] != '\u00AD' && !(removed is not null && removed[end]))
             {
-                var cp = CodePointAt(chars, end, out length);
-                if (FaceFor(library, style, primary, face, cp) != face)
+                var next = Unit(chars, end, face, out var nextFace);
+                if (nextFace != face)
                     break;
-                end += length;
+                end = next;
+            }
+
+            // The end of the character at a position, or of an emoji of several characters, and its font.
+            int Unit(ReadOnlySpan<char> text, int at, FontFace? current, out FontFace font)
+            {
+                var cp = CodePointAt(text, at, out var length);
+                if (at + length < limit && EmojiSequence.End(text, at, limit) is > 0 and var sequenceEnd)
+                {
+                    font = EmojiSequence.Font(library, style, primary, cp) ?? FaceFor(library, style, primary, current, cp);
+                    return sequenceEnd;
+                }
+                // The text after an emoji is in the font of the style again, spaces and digits included.
+                font = FaceFor(library, style, primary, current?.Colors is null || Attaches(cp) ? current : null, cp);
+                return at + length;
             }
 
             if (run is null || runSpan != spanIndex || run.Face != face)
@@ -262,8 +293,10 @@ internal static class ComplexTextShaper
                     var cluster = w.Cluster;
                     var flags = w.CodePoint is '\u3000' or '\u2002' or '\u2003' or '\u2009' ? GlyphFlags.Space : GlyphFlags.None;
                     var sameCluster = k > 0 && word[k - 1].Cluster == cluster;
-                    if (sameCluster || (k > 0 && w.IsMark))
+                    if (sameCluster || (k > 0 && (w.IsMark || w.CodePoint == 0x200D || EmojiSequence.IsPart(w.CodePoint) && !IsFlagStart(word, k) || word[k - 1].CodePoint == 0x200D)))
                         flags |= GlyphFlags.NoBreakBefore;
+                    if (!sameCluster && TextShaper.IsIgnorable(w.CodePoint) && (w.Glyph == 0 || w.Glyph == spaceGlyph || w.CodePoint == 0x200B))
+                        flags |= GlyphFlags.Invisible;
                     if (breakAnywhere)
                         flags |= GlyphFlags.BreakAfter;
 
@@ -380,14 +413,32 @@ internal static class ComplexTextShaper
         {
             OpenTypeShaper.Shape(face, text, script, rightToLeft, features, buffer);
             var glyphs = new WordGlyph[buffer.Count];
+            var count = 0;
             for (var k = 0; k < glyphs.Length; k++)
             {
                 var glyph = buffer.Glyphs[k];
-                glyphs[k] = new WordGlyph(glyph, ToShort(buffer.XAdvances[k] - face.GetAdvance(glyph)), ToShort(buffer.XOffsets[k]),
+                // An invisible character that a ligature was made around (a variation selector) has done its work.
+                if (k > 0 && buffer.Clusters[k] == buffer.Clusters[k - 1] && buffer.XAdvances[k] == 0 && glyph == face.AsciiGlyphs[' '] && TextShaper.IsIgnorable(buffer.CodePoints[k]))
+                    continue;
+                glyphs[count++] = new WordGlyph(glyph, ToShort(buffer.XAdvances[k] - face.GetAdvance(glyph)), ToShort(buffer.XOffsets[k]),
                     ToShort(buffer.YOffsets[k]), buffer.CodePoints[k], buffer.Clusters[k], buffer.IsMark(k));
             }
-            return glyphs;
+            return count == glyphs.Length ? glyphs : glyphs[..count];
         }
+    }
+
+    /// <summary>A flag is two letters: a line may break before the first one.</summary>
+    private static bool IsFlagStart(ReadOnlySpan<WordGlyph> word, int index)
+    {
+        if (word[index].CodePoint is not (>= 0x1F1E6 and <= 0x1F1FF))
+            return false;
+        var letters = 0;
+        while (index > 0 && word[index - 1].CodePoint is >= 0x1F1E6 and <= 0x1F1FF)
+        {
+            letters++;
+            index--;
+        }
+        return letters % 2 == 0;
     }
 
     private static bool KerningEnabled(FontFeatureSet? features)

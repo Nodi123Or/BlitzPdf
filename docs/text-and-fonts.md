@@ -6,10 +6,12 @@
 - [Links and elements inside a text](#links-and-elements-inside-a-text)
 - [Alignment and justification](#alignment-and-justification)
 - [Paragraphs](#paragraphs)
+- [Tabs](#tabs)
 - [Where a style comes from](#where-a-style-comes-from)
 - [Line breaks](#line-breaks)
 - [Your own fonts](#your-own-fonts)
 - [Characters that a font does not have](#characters-that-a-font-does-not-have)
+- [Emoji](#emoji)
 - [Right-to-left and complex scripts](#right-to-left-and-complex-scripts)
 - [Ligatures and other OpenType features](#ligatures-and-other-opentype-features)
 - [What the font engine supports](#what-the-font-engine-supports)
@@ -108,6 +110,9 @@ container.Text(text =>
 of underline, strikethrough and overline together: `Solid`, `Double`, `Wavy`, `Dotted` or `Dashed`. An argument that
 is left out keeps its value. Without a color, the lines have the color of the text.
 
+`WithShadow(1.5, 1.5, color)` draws a sharp shadow behind the text, moved to the right and down. It is not part of the
+text, so nothing is found or copied twice.
+
 ## Links and elements inside a text
 
 <!-- snippet kind=fragment image=text-links.png -->
@@ -136,6 +141,7 @@ container.Column(column =>
 - `Hyperlink(text, uri)` is a span that opens a web page, a `mailto:` or a `tel:` address. Only this part of the
   sentence is clickable. It gets no style by itself, so underline or color it.
 - `SectionLink(text, name)` jumps to the box with [`Section(name)`](advanced-layout.md#sections-and-links-inside-the-document).
+  The section may also be in a file that is [merged later](operations.md#bookmarks-and-links).
 - `Element(box => ...)` puts any content into the line like a word: an icon, a small image, a badge. It has its
   natural size, so give an image or a chart a width or a height. A high element makes its line higher.
 
@@ -191,10 +197,40 @@ container.Row(row =>
 | Method of `TextStyle` | |
 |---|---|
 | `WithParagraphSpacing(points)` | Space after every paragraph. |
-| `WithFirstLineIndent(points)` | Indent of the first line of every paragraph. |
+| `WithFirstLineIndent(points)` | Indent of the first line of every paragraph. A negative number is a hanging indent: the first line starts at the left edge, and the others are moved to the right. |
 | `ClampLines(maxLines, ellipsis = "…")` | Shows at most this many lines. A text that is cut ends with the ellipsis. A shorter text does not change. |
 
 They belong to the whole text. A rich text takes them from its first span, so set them with `text.Style(...)`.
+
+## Tabs
+
+A tab (`\t`) is a space, unless the style has tab stops. A stop has a position in points from the left edge of the text,
+an alignment, and optionally characters that fill the gap. `TabStop.AtEnd` is at the right edge:
+
+<!-- snippet kind=fragment image=text-tabs.png -->
+```csharp
+container.Column(column =>
+{
+    column.Spacing = 12;
+    column.Item().Text("Summary\t2\nResults\t14\nOutlook\t127", s => s.WithTabStops(TabStop.AtEnd(".")));
+    column.Item().Text("Paper\t12.50\tkg\nInk\t0.75\tl\nCartons\t140.00\tpieces",
+        s => s.WithTabStops(new TabStop(140, TabAlignment.Right), new TabStop(150)));
+    column.Item().Text("1.\tWith a hanging indent, a tab in the first line goes to the place where the other lines start.",
+        s => s.WithFirstLineIndent(-18));
+});
+```
+
+![Numbers at the right edge with dots, numbers under each other, and a hanging indent](images/text-tabs.png)
+
+| `TabAlignment` | The text after the tab |
+|---|---|
+| `Left` (default) | starts at the stop. |
+| `Center` | is centered on it. |
+| `Right` | ends there. |
+
+For a table of contents, combine the tab with `SectionLink` and `BeginPageNumberOfSection`; see
+[Sections and links inside the document](advanced-layout.md#sections-and-links-inside-the-document). A tab to which no
+stop is left is a space. Tab stops belong to the whole text, like the settings of [Paragraphs](#paragraphs).
 
 ## Where a style comes from
 
@@ -219,12 +255,16 @@ container.Background("#1F4E79").Padding(10).TextStyle(s => s.WithColor(Color.Whi
 
 ## Line breaks
 
-- `\n` starts a new line.
+- `\n` starts a new line. So do `\r\n`, `\r` and the other line separators of Unicode, such as `U+2028`.
 - Lines break at spaces, after hyphens between letters, and after `/`, `?` and `!`. A word that is wider than the line
   is broken between characters.
+- Chinese and Japanese text breaks between its characters, but a line never starts with `，`, `。`, `」` or a small kana,
+  and never ends with `（` or `「`. Latin words and numbers inside such text stay whole. Korean text breaks at its spaces.
 - A non-breaking space (`\u00A0`) keeps two words together, for example `10\u00A0kg`.
 - A soft hyphen (`\u00AD`) marks a place where a word may be broken. It is invisible, unless the line ends there:
   then a hyphen is drawn. Words are not hyphenated on their own.
+- A zero width space (`\u200B`) marks a place where a word may be broken without a hyphen. It is not part of the text
+  that readers copy.
 - `WithBreakAnywhere()` lets a line break after any character. Use it for long identifiers, paths and URLs in narrow
   columns.
 
@@ -255,7 +295,8 @@ document.TextStyle = document.TextStyle.WithFont("Roboto");
 
 - `Register` takes a path, a byte array or a stream with a `.ttf`, `.otf` or `.ttc` file. The family, weight and style
   come from the file. `Register(FontFace.Load(path), "Brand")` uses another family name.
-- Register a file for every weight and style that you use. BlitzPdf does not imitate bold or italic.
+- Register a file for every weight and style that you use, or a [variable font](#variable-fonts). BlitzPdf does not
+  imitate bold or italic.
 - `RegisterDirectory(path)` registers every font file of a folder and its subfolders, and returns how many it found.
   Files that are not usable fonts are skipped.
 - `RegisterEmbeddedResource(assembly, "Roboto-Regular.ttf")` registers a font that is an embedded resource of your
@@ -269,6 +310,30 @@ document.TextStyle = document.TextStyle.WithFont("Roboto");
 
 An unknown family throws a `KeyNotFoundException` that lists the known ones. Only the glyphs that a document uses are
 embedded.
+
+### Variable fonts
+
+A variable font has all weights in one file; most families of Google Fonts exist in this form. Register the `.ttf` file,
+and every weight between its lowest and highest one works:
+
+<!-- snippet kind=none -->
+```csharp
+FontLibrary.Default.Register("fonts/Inter-Variable.ttf");
+column.Item().Text("Any weight", s => s.WithFont("Inter").WithWeight(650));
+```
+
+Italic text uses the slant axis of the font (`slnt` or `ital`) when no italic font of the family is registered. Other axes
+keep their default. `FontFace.Axes` lists them, and `WithVariation` makes a font with other values:
+
+<!-- snippet kind=none -->
+```csharp
+var flex = FontFace.Load("fonts/RobotoFlex.ttf");
+FontLibrary.Default.Register(flex.WithVariation(("wdth", 75)), "Roboto Condensed");
+```
+
+The first use of a weight takes a moment (about 10 to 50 ms for a font with 1,000 to 2,500 glyphs), then it is kept.
+Kerning is that of the default weight. Variable fonts with CFF2 outlines (`.otf`) are rejected with a
+`FontFormatException`.
 
 ## Characters that a font does not have
 
@@ -291,7 +356,16 @@ A style can also have its own list. These families are tried first, before those
 document.TextStyle = document.TextStyle.WithFont("Roboto", "Noto Sans", "Noto Sans JP");
 ```
 
-A character without any font is drawn as an empty box. To get an error instead, set `ThrowOnMissingGlyphs` on the
+A character without any font is drawn as an empty box. After saving, `MissingCharacters` lists all of them:
+
+<!-- snippet kind=none -->
+```csharp
+document.Save("report.pdf");
+foreach (var missing in document.MissingCharacters)
+    logger.LogWarning("No font for {Character}", missing);     // U+4E2D '中' (Lato)
+```
+
+To get an error instead, set `ThrowOnMissingGlyphs` on the
 font library. Saving the document then throws a `MissingGlyphException` (`BlitzPdf.Fonts`) with the `CodePoint` and the
 `FontFamily`:
 
@@ -301,6 +375,24 @@ var fonts = FontLibrary.Default.Clone();
 fonts.ThrowOnMissingGlyphs = true;
 var document = new PdfDocument { Fonts = fonts };
 ```
+
+## Emoji
+
+Emoji are characters like others: register a font that has them, and make it a fallback.
+
+<!-- snippet kind=none -->
+```csharp
+FontLibrary.Default.Register("fonts/Noto-COLRv1.ttf");
+FontLibrary.Default.SetFallbackFamilies("Noto Color Emoji");
+```
+
+- They are drawn **in color** with a TrueType font that has the tables `COLR` and `CPAL`: Segoe UI Emoji of Windows,
+  Twemoji, and the `Noto-COLRv1.ttf` version of Noto Color Emoji. They are vector graphics, each is in the file once, and
+  they can be found and copied as text.
+- Skin tones, families, flags and keycaps are one picture if the font has it. The Windows font has no country flags.
+- Fonts whose emoji are pixel images (`CBDT`, `sbix`) or SVG documents cannot be used. The usual `NotoColorEmoji.ttf` on
+  Linux is one of them.
+- Two details are simplified: a gradient that fades out has one opacity, and a sweep gradient has one color.
 
 ## Right-to-left and complex scripts
 
@@ -385,10 +477,11 @@ is still found and copied as its letters.
 
 | | |
 |---|---|
-| Fonts | TrueType, OpenType (TrueType and CFF outlines) and collections. |
+| Fonts | TrueType, OpenType (TrueType and CFF outlines), collections, and [variable fonts](#variable-fonts) with TrueType outlines. |
 | Kerning | From the `GPOS` or `kern` table. |
 | OpenType features | `GSUB` and `GPOS`: ligatures, small capitals, figures, mark positioning and so on, when [a feature is enabled or the script needs it](#ligatures-and-other-opentype-features). |
 | Directions and scripts | Left-to-right, right-to-left and mixed text; Arabic and Indic shaping, with [limits for some scripts](#right-to-left-and-complex-scripts). |
-| Searching and copying | All text is real text with a Unicode map. |
+| Color fonts | `COLR` (versions 0 and 1) with TrueType outlines, for [emoji](#emoji). |
+| Searching and copying | All text is real text with a Unicode map, also in TrueType fonts that show two letters with one glyph (such as fonts of capitals). |
 | Embedding rights | A font that forbids embedding is rejected. |
-| Not supported | Automatic hyphenation (use [soft hyphens](#line-breaks)), dictionary line breaking for Thai, vertical text, axes of variable fonts. |
+| Not supported | Automatic hyphenation (use [soft hyphens](#line-breaks)), dictionary line breaking for Thai, vertical text, variable fonts with CFF2 outlines. |

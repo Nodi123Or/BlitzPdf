@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.1.0-beta
+
+**Experimental:** filling in forms and digital signatures. They work and are tested, but details may still change until
+version 1.0, also in a way that needs changes in your code.
 
 ### Changes in behaviour
 
@@ -29,17 +32,70 @@
   attachment). Allow other folders with `PdfTemplate.AllowFolder`. Paths written in the template are not limited.
 - **Images with more than 100 million pixels are not decoded**, and a loaded PDF may not unpack to more than 256 MB
   (`ResourceLimits`). Before, the limit for an image was 268 million pixels, and there was none for a PDF.
+- **An Excel file may not unpack to more than 256 MB**, and the table made from a sheet may not take more than that
+  (`ResourceLimits.MaxDecodedXlsxBytes`). Before, there was no limit.
+- **A table whose constant columns are wider than the space is an error** (`LayoutException` with both widths). Before,
+  the columns on the right were cut off at the edge of the page. The same holds for text in a relative column, or in a
+  `Relative` item of a row, that gets almost no width because the others take it all.
+- **Merged documents keep their own sections.** When several documents of `PdfDocument.Merge` use the same section name,
+  a link and a section page number lead to the section of their own document. Before, they led to the first one.
+- **A `PageBreak()` at the very end adds no empty page.** Two of them still do.
+- **`Text(null)` is empty text**, also for `Span`, `Line`, links and the simple table rows. Before, it was an
+  `ArgumentNullException`.
+- **Merged PDF files keep their bookmarks.** `PdfOperation.MergeFile` adds those of the appended pages after the existing
+  ones. Before, they were lost.
+- **Chinese and Japanese text breaks at the right places**, so its lines can be different: never before `，` or `」`, never
+  after `（`, and Latin words inside it stay whole.
+- **Invisible characters** (zero width space, joiners without a glyph, control characters) are not drawn and not part of
+  copied text. Before, some of them were empty boxes.
 
 ### Fixes
 
+- Text in a font with one glyph for two letters, such as a font of capitals, is copied with the right letters. Before, `Aa`
+  could become `AA`.
+- `EnsureSpace` inside a table could add pages forever when its content used less than the requested space.
+  In addition, a layout that adds pages without showing anything new now ends with a `LayoutException`.
+- Long text without spaces (Base64, logs) no longer takes quadratic time.
+- An SVG graphic that is much larger inside than on the page (a `viewBox` of thousands of units, common for icons) had a
+  wrong size or was empty, because its scale was rounded to three decimals.
+- `U+2028`, `U+2029`, `U+0085`, a vertical tab, a form feed and a single carriage return start a new line. Before, they
+  were drawn as a missing character or joined the two lines.
+- Layout errors say when the width is the reason, with the width that is needed and the one that is available, also for
+  rows, boxes with `Width`, padding, margins and the content of table cells. Errors of the header or footer say which of
+  the two it is, and on which page. The path starts at the content of the page.
 - `RegisterSystemFonts` and `RegisterDirectory` skip fonts without outlines, such as Noto Color Emoji on Linux. Before,
   one such file ended the registration with a `FontFormatException`.
+- `PdfDocument.Save`, `SaveImages` and `SaveSvg` replace an existing file only after the new one is complete. Before, an
+  error left a damaged file in its place, and a cancellation deleted it.
+- `PdfOperation.Save` keeps symbolic links and, on Linux and macOS, the permissions of the file that it replaces.
+- An Excel cell with very many pieces of formatted text no longer takes quadratic time.
+
+### Fonts and images
+
+- Variable fonts: every weight between the lowest and the highest one, italic from the slant axis, and `FontFace.Axes` and
+  `WithVariation` for the others. Before, `Bold()` had no effect with such a font.
+- `PdfDocument.MissingCharacters` lists the characters that no font had.
+- Colour profiles (ICC) of JPEG, PNG and WebP images are kept.
+- The error for an image that is higher than the page proposes `ImageFit.Area`.
+
+- Emoji in color, from TrueType fonts with `COLR` tables. Skin tones, families, flags and keycaps are one picture, and a line
+  can break between two emoji. Before, they were black and white and in separate parts.
+- SVG patterns (`<pattern>`) and markers (`<marker>`).
+
+### Forms, signatures and navigation in existing files
+
+- `PdfOperation.FormFields`, `FillForm`, `SetField` and `FlattenForm`: read and fill in forms, and make them part of the page.
+- `PdfOperation.Sign`: digital signatures (PAdES) with RSA or ECDSA, a visible appearance, time stamps, and keys in other
+  places. Earlier signatures of the file stay valid when it is only signed. A certificate that has expired or is not valid
+  yet is refused, and so is a document whose signature forbids all later changes (DocMDP) or locks the field (FieldMDP).
+- `PdfOperation.Bookmarks`, `AddBookmark` and `RemoveBookmarks`; `XmpMetadata` reads the XMP packet.
+- `SectionLink` can lead to a page of a file that is merged later: `PdfOperation.AddSection(name, page)`.
 
 ### Safety and control
 
 - A `CancellationToken` for everything that writes a document, an image or an existing PDF file.
 - `ResourceLimits` for files from other people. A small PNG that only claims to be huge costs no memory.
-- The tests run on Linux and Windows for every change, and veraPDF checks the PDF/A and PDF/UA samples.
+- The tests run on Linux and Windows, on .NET 8, 9, 10 and 11, for every change, and veraPDF checks the PDF/A and PDF/UA samples.
 
 ### Layout
 
@@ -52,6 +108,8 @@
 - `ShowEntire`, `EnsureSpace`, `ShowOnce`, `SkipOnce`, `Repeat`, `StopPaging` and `ShowIf`.
 - `Section` and `SectionLink`, `CapturePosition`, `Dynamic` components, `Lazy` and `LazyWithCache`.
 - Dashed lines and lines with a gradient.
+- A border color for each side: `BorderLeft(4, color)`. **Before, the last color was for all sides.**
+- `table.SplitColumns(1)`: a table that is wider than the page continues below itself, with its first column repeated.
 - `Apply` and `ApplyIf`, `DebugArea`, `DebugPointer`, `Placeholder` and the sample data of `Placeholders`.
 - `ContentFromRightToLeft` for rows, tables and inlined elements that run from right to left.
 - Layout errors name the element that does not fit and the space that it was offered.
@@ -61,6 +119,7 @@
 - Right-to-left and mixed text, and shaping of Arabic, Hebrew and Indic scripts.
 - OpenType layout: ligatures and other features with `EnableFontFeature` and `DisableFontFeature`.
 - Overline, the color, thickness and style of decorations, superscript and subscript, a background behind text.
+- Tab stops with alignment and leader characters (`WithTabStops`), a hanging indent, and a text shadow (`WithShadow`).
 - Word spacing, paragraph spacing, first-line indent, `ClampLines` with an ellipsis, `WithBreakAnywhere`, soft hyphens.
 - Hyperlinks, links to sections and elements inside a text.
 - Fallback families for one style: `WithFont("Roboto", "Noto Sans")`.
@@ -101,7 +160,7 @@
 ### Standards and accessibility
 
 - Tagged PDF with `Tagged` and the `Semantic…` methods of a box (headings, paragraphs, lists, tables, figures, links,
-  artifacts), and an outline that is built from the headings.
+  artifacts), and an outline that is built from the headings, with levels up to 20.
 - `PdfUA = PdfUAConformance.PdfUA1` and `PdfA` with PDF/A-2b, 2u, 2a, 3b, 3u and 3a.
 - `AddAttachment`, `ExtendMetadata` and `AddFacturX` for Factur-X / ZUGFeRD invoices.
 - In templates: `conformance`, `tagged`, `semantic`, `alt`, `lang`, `artifact`, `header-scope` and `<attachment>`.

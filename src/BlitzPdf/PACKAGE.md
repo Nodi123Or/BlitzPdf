@@ -10,7 +10,8 @@ libraries, no browser, no NuGet dependencies.
 - Charts and sparklines, JPEG, PNG, WebP, BMP and SVG images, QR codes, Code 128 and EAN-13 barcodes
 - Links, bookmarks, page numbers, watermarks
 - Export of pages as PNG, JPEG, WebP or SVG
-- Existing PDF files: merge, select pages, overlay, encrypt, decrypt, attach files
+- Existing PDF files: merge, select pages, overlay, encrypt, decrypt, attach files; experimental: fill in forms, digital
+  signatures
 - A live preview in the browser while you write a document
 - XML templates with data from objects, JSON, Excel, CSV or a database
 - The same output on Windows, Linux and macOS, in containers and with Native AOT

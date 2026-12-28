@@ -69,6 +69,52 @@ internal abstract record SvgFill
     public sealed record Solid(Color Color) : SvgFill;
 
     public sealed record Gradient(SvgGradient Value) : SvgFill;
+
+    public sealed record Pattern(SvgPattern Value) : SvgFill;
+}
+
+/// <summary>A drawing that is repeated in both directions (&lt;pattern&gt;).</summary>
+internal sealed class SvgPattern
+{
+    /// <summary>The first tile, in user units or (<see cref="UserSpace"/> false) in fractions of the shape's bounds.</summary>
+    public (double X, double Y, double Width, double Height) Tile { get; init; }
+
+    public bool UserSpace { get; init; }
+
+    /// <summary>patternContentUnits="objectBoundingBox": the content is in fractions of the shape's bounds.</summary>
+    public bool ContentInBounds { get; init; }
+
+    public (double X, double Y, double Width, double Height)? ViewBox { get; init; }
+
+    public string? PreserveAspectRatio { get; init; }
+
+    public Matrix Transform { get; init; } = Matrix.Identity;
+
+    public List<SvgNode> Nodes { get; } = [];
+
+    /// <summary>A single color standing for the pattern (strokes and text use it): the first one drawn.</summary>
+    public Color Color => First(Nodes) ?? Color.Black;
+
+    private static Color? First(List<SvgNode> nodes)
+    {
+        foreach (var node in nodes)
+        {
+            var color = node switch
+            {
+                SvgGroup group => First(group.Children),
+                SvgShape shape => (shape.Fill ?? shape.Stroke) switch
+                {
+                    SvgFill.Solid solid => solid.Color,
+                    SvgFill.Gradient gradient => gradient.Value.AverageColor,
+                    _ => null,
+                },
+                _ => null,
+            };
+            if (color is not null)
+                return color;
+        }
+        return null;
+    }
 }
 
 internal sealed class SvgGradient
@@ -86,6 +132,12 @@ internal sealed class SvgGradient
     public double X2 { get; init; }
     public double Y2 { get; init; }
     public double R { get; init; }
+
+    /// <summary>Radius at the focus (the gradients of color fonts).</summary>
+    public double R0 { get; init; }
+
+    /// <summary>The focus may lie outside the circle: between the two circles the gradient is a cone, as in fonts and PDF.</summary>
+    public bool TwoCircles { get; init; }
 
     public required List<(double Offset, Color Color, double Alpha)> Stops { get; init; }
 

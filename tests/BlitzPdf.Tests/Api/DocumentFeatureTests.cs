@@ -179,20 +179,11 @@ public class DocumentFeatureTests
     }
 
     [Fact]
-    public void Material_palette_and_placeholders()
+    public void Material_palette()
     {
         Assert.Equal(Color.FromHex("#2196F3"), Colors.Blue.Medium);
         Assert.Equal(Color.FromHex("#FAFAFA"), Colors.Grey.Lighten5);
         Assert.Equal(Color.FromHex("#DD2C00"), Colors.DeepOrange.Accent4);
-
-        Placeholders.Seed(7);
-        var first = (Placeholders.Sentence(), Placeholders.Name(), Placeholders.Price(), Placeholders.Color());
-        Placeholders.Seed(7);
-        var second = (Placeholders.Sentence(), Placeholders.Name(), Placeholders.Price(), Placeholders.Color());
-        Assert.Equal(first, second);
-        Assert.EndsWith(".", first.Item1, StringComparison.Ordinal);
-        Assert.Contains("@", Placeholders.Email(), StringComparison.Ordinal);
-        Assert.StartsWith("Lorem ipsum", Placeholders.LoremIpsum(), StringComparison.Ordinal);
     }
 
     [Fact]

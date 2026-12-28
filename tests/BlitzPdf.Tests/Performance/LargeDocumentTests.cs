@@ -10,6 +10,7 @@ namespace BlitzPdf.Tests.Performance;
 /// Large documents: lazy parallel building (<see cref="ElementSource"/>) and background compression
 /// (<see cref="PdfWriter"/>) must produce a PDF byte-identical to sequential generation.
 /// </summary>
+[Collection(nameof(SoloTests))]
 public sealed class LargeDocumentTests
 {
     private const string SourceName = "shops.xlsx";

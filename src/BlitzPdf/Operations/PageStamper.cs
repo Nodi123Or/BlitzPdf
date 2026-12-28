@@ -15,15 +15,17 @@ internal sealed class PageStamper
     private PdfIndirect? _restore;
     private int _nameCounter;
 
-    private readonly record struct Form(PdfIndirect XObject, double Width, double Height);
+    public readonly record struct Form(PdfIndirect XObject, double Width, double Height);
 
     /// <summary>An affine transformation [a b c d e f] in the row-vector convention of PDF.</summary>
-    private readonly record struct Matrix(double A, double B, double C, double D, double E, double F)
+    public readonly record struct Matrix(double A, double B, double C, double D, double E, double F)
     {
         public Matrix Then(Matrix m) => new(
             A * m.A + B * m.C, A * m.B + B * m.D,
             C * m.A + D * m.C, C * m.B + D * m.D,
             E * m.A + F * m.C + m.E, E * m.B + F * m.D + m.F);
+
+        public (double X, double Y) Apply(double x, double y) => (x * A + y * C + E, x * B + y * D + F);
 
         public Matrix Invert()
         {
@@ -33,7 +35,7 @@ internal sealed class PageStamper
     }
 
     /// <summary>The visible box of a page (TrimBox, else CropBox, else MediaBox) and its rotation.</summary>
-    private static (double X, double Y, double Width, double Height, int Rotate) Geometry(PdfDict page)
+    internal static (double X, double Y, double Width, double Height, int Rotate) Geometry(PdfDict page)
     {
         var box = page.GetArr("TrimBox") ?? page.GetArr("CropBox") ?? page.GetArr("MediaBox");
         double x0 = 0, y0 = 0, x1 = 612, y1 = 792;
@@ -51,7 +53,7 @@ internal sealed class PageStamper
     }
 
     /// <summary>Maps the box of a page to its upright view with the lower left corner at the origin.</summary>
-    private static Matrix ToView(double x, double y, double width, double height, int rotate) => rotate switch
+    public static Matrix ToView(double x, double y, double width, double height, int rotate) => rotate switch
     {
         90 => new(0, -1, 1, 0, -y, x + width),
         180 => new(-1, 0, 0, -1, x + width, y + height),
@@ -59,7 +61,8 @@ internal sealed class PageStamper
         _ => new(1, 0, 0, 1, -x, -y),
     };
 
-    private Form FormOf(PdfIndirect sourcePage)
+    /// <summary>A page as a form XObject.</summary>
+    public Form FormOf(PdfIndirect sourcePage)
     {
         if (_forms.TryGetValue(sourcePage, out var form))
             return form;
@@ -124,19 +127,29 @@ internal sealed class PageStamper
         var fit = new Matrix(scale, 0, 0, scale, (viewWidth - form.Width * scale) / 2, (viewHeight - form.Height * scale) / 2);
         var cm = fit.Then(ToView(x, y, width, height, rotate).Invert());
 
-        // The resources may be shared with other pages: this page gets its own copy with the form added.
+        Append(page, [(form.XObject, cm)], under);
+    }
+
+    /// <summary>Draws forms, each with its transformation, over or under the content of a page.</summary>
+    public void Append(PdfDict page, List<(PdfIndirect Form, Matrix Place)> forms, bool under = false)
+    {
+        // The resources may be shared with other pages: this page gets its own copy with the forms added.
         var resources = page.GetDict("Resources")?.ShallowCopy() ?? new PdfDict();
         var xobjects = resources.GetDict("XObject")?.ShallowCopy() ?? new PdfDict();
-        string name;
-        do
-            name = "BzL" + (++_nameCounter).ToString(CultureInfo.InvariantCulture);
-        while (xobjects.Contains(name));
-        xobjects.Set(name, form.XObject);
+        var drawing = new StringBuilder();
+        foreach (var (form, cm) in forms)
+        {
+            string name;
+            do
+                name = "BzL" + (++_nameCounter).ToString(CultureInfo.InvariantCulture);
+            while (xobjects.Contains(name));
+            xobjects.Set(name, form);
+            drawing.Append(CultureInfo.InvariantCulture, $"q {Num(cm.A)} {Num(cm.B)} {Num(cm.C)} {Num(cm.D)} {Num(cm.E)} {Num(cm.F)} cm /{name} Do Q\n");
+        }
         resources.Set("XObject", xobjects);
         page.Set("Resources", resources);
 
-        var draw = string.Create(CultureInfo.InvariantCulture,
-            $"q {Num(cm.A)} {Num(cm.B)} {Num(cm.C)} {Num(cm.D)} {Num(cm.E)} {Num(cm.F)} cm /{name} Do Q\n");
+        var draw = drawing.ToString();
         _save ??= Content("q\n");
         _restore ??= Content("\nQ\n");
 

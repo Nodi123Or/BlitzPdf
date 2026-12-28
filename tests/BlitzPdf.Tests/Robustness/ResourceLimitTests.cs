@@ -1,5 +1,7 @@
 using System.Buffers.Binary;
 using System.IO.Compression;
+using System.Text;
+using BlitzPdf.Data;
 using BlitzPdf.Images;
 using BlitzPdf.Images.Codecs;
 using BlitzPdf.Operations;
@@ -17,11 +19,84 @@ public sealed class ResourceLimitTests : IDisposable
 {
     private readonly long _pixels = ResourceLimits.MaxImagePixels;
     private readonly long _bytes = ResourceLimits.MaxDecodedPdfBytes;
+    private readonly long _xlsx = ResourceLimits.MaxDecodedXlsxBytes;
 
     public void Dispose()
     {
         ResourceLimits.MaxImagePixels = _pixels;
         ResourceLimits.MaxDecodedPdfBytes = _bytes;
+        ResourceLimits.MaxDecodedXlsxBytes = _xlsx;
+    }
+
+    /// <summary>A workbook with one sheet; <paramref name="sheet"/> writes the rows.</summary>
+    private static MemoryStream Workbook(Action<TextWriter> sheet)
+    {
+        const string main = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+        var result = new MemoryStream();
+        using (var zip = new ZipArchive(result, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            void Add(string path, Action<TextWriter> content)
+            {
+                using var writer = new StreamWriter(zip.CreateEntry(path).Open(), new UTF8Encoding(false));
+                content(writer);
+            }
+            Add("xl/workbook.xml", w => w.Write($"""<workbook xmlns="{main}" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="S" sheetId="1" r:id="r1"/></sheets></workbook>"""));
+            Add("xl/_rels/workbook.xml.rels", w => w.Write("""<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="r1" Type="x" Target="sheet.xml"/></Relationships>"""));
+            Add("xl/sheet.xml", w =>
+            {
+                w.Write($"""<worksheet xmlns="{main}"><sheetData>""");
+                sheet(w);
+                w.Write("</sheetData></worksheet>");
+            });
+        }
+        result.Position = 0;
+        return result;
+    }
+
+    [Fact]
+    public void Excel_file_that_unpacks_to_too_much_is_refused()
+    {
+        ResourceLimits.MaxDecodedXlsxBytes = 1_000_000;
+        var spaces = new string(' ', 100_000);
+        using var bomb = Workbook(w =>
+        {
+            for (var i = 0; i < 100; i++)
+                w.Write(spaces);
+        });
+        Assert.True(bomb.Length < 50_000);
+        var ex = Assert.Throws<FormatException>(() => XlsxReader.Read(bomb));
+        Assert.Contains("MaxDecodedXlsxBytes", ex.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Excel_file_with_a_cell_far_to_the_right_in_many_rows_is_refused()
+    {
+        using var wide = Workbook(w =>
+        {
+            for (var row = 1; row <= 100_000; row++)
+                w.Write($"""<row r="{row}"><c r="XFD{row}"><v>1</v></c></row>""");
+        });
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        var ex = Assert.Throws<FormatException>(() => XlsxReader.Read(wide));
+        Assert.Contains("16384 columns", ex.Message, StringComparison.Ordinal);
+        Assert.True(GC.GetAllocatedBytesForCurrentThread() - before < 200_000_000); // the table would take 13 GB
+    }
+
+    [Fact]
+    public void Excel_cell_made_of_many_runs_is_read_in_linear_time()
+    {
+        const int runs = 300_000;
+        using var file = Workbook(w =>
+        {
+            w.Write("""<row r="1"><c r="A1" t="inlineStr"><is>""");
+            for (var i = 0; i < runs; i++)
+                w.Write("<r><t>ab</t></r>");
+            w.Write("</is></c></row>");
+        });
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        var text = (string)XlsxReader.Read(file, new XlsxOptions { HasHeader = false })[0]["A"]!;
+        Assert.Equal(runs * 2, text.Length);
+        Assert.True(GC.GetAllocatedBytesForCurrentThread() - before < 200_000_000); // joining strings copies 180 GB
     }
 
     private static PdfDict Filter(params string[] names)
@@ -132,6 +207,7 @@ public sealed class ResourceLimitTests : IDisposable
     {
         Assert.Throws<ArgumentOutOfRangeException>(() => ResourceLimits.MaxImagePixels = 0);
         Assert.Throws<ArgumentOutOfRangeException>(() => ResourceLimits.MaxDecodedPdfBytes = -1);
+        Assert.Throws<ArgumentOutOfRangeException>(() => ResourceLimits.MaxDecodedXlsxBytes = 0);
     }
 
     private static PdfDocument WithImage(byte[] file)

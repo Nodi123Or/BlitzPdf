@@ -38,6 +38,9 @@ internal sealed class GlyphBuffer
     /// <summary>Glyph IDs.</summary>
     public ushort[] Glyphs = [];
 
+    /// <summary>Glyphs of characters with a variation selector, by cluster.</summary>
+    public Dictionary<int, ushort>? Variations;
+
     /// <summary>
     /// For each glyph the index of the first source code point it came from. Glyphs of one cluster (a ligature, a
     /// base with its marks after reordering, an Indic syllable) share the value. Monotonic in logical order.

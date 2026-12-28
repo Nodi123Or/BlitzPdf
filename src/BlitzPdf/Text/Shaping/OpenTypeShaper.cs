@@ -127,9 +127,17 @@ internal static class OpenTypeShaper
         var saraAmAt = -1;   // index of a SARA AM whose nikhahit has already been emitted
         var saraAmBase = 0;
 
+        b.Variations?.Clear();
         for (var i = 0; i < codePoints.Length; i++)
         {
             var cp = codePoints[i];
+            if (i > 0 && (cp is >= 0xFE00 and <= 0xFE0F or >= 0xE0100 and <= 0xE01EF) && b.Count > 0 && face.GetVariation(codePoints[i - 1], cp) is >= 0 and var variation)
+            {
+                // The font knows the character with this selector: the two are one glyph.
+                if (variation > 0)
+                    (b.Variations ??= [])[b.Clusters[b.Count - 1]] = (ushort)variation;
+                continue;
+            }
             if (cp < 0x300)
             {
                 // Fast path: nothing below U+0300 combines with what precedes it or decomposes for a script.
@@ -363,6 +371,8 @@ internal static class OpenTypeShaper
             else
             {
                 glyph = face.GetGlyphId(cp);
+                if (b.Variations is { Count: > 0 } variations && variations.TryGetValue(b.Clusters[i], out var variation) && !UnicodeTables.IsMark(cp))
+                    glyph = variation;
                 if (cp >= 0x300)
                 {
                     if (UnicodeTables.IsDefaultIgnorable(cp))

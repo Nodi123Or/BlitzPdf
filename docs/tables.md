@@ -8,6 +8,7 @@
 - [Stripes, groups and totals](#stripes-groups-and-totals)
 - [Header and footer](#header-and-footer)
 - [Long tables](#long-tables)
+- [Wide tables](#wide-tables)
 
 ## Simple tables
 
@@ -36,6 +37,9 @@ Set the styles before the rows. They apply **only** to `Header` and `Row`, not t
 
 `Columns` defines all columns at once: `"70"` is 70 points, `"*"` a share of the remaining width and `"2.5*"` two and a
 half shares. `ConstantColumn(70)` and `RelativeColumn(2.5)` add a single column.
+
+Constant columns that are together wider than the available space are an error (`LayoutException`), and so is text in a
+`"*"` column for which no width is left. Use relative columns, or put the table in `ScaleToFit()`.
 
 There are no automatic columns. The width of a column would depend on rows that may come hundreds of pages later.
 
@@ -107,7 +111,8 @@ container.Table(table =>
 ![A cell over three rows and a cell over two columns](images/table-spans.png)
 
 A cell that spans rows is as high as its rows together. If its own content is higher, the last of its rows is
-stretched. When the rows are split over pages, the cell continues on the next page.
+stretched. When the rows are split over pages, the cell continues on the next page. Its text is then only on the first of
+these pages; `Cell(rowSpan: 3).Repeat().Text("North")` shows it again on each page.
 
 ## Cells at a fixed place
 
@@ -224,3 +229,34 @@ document.AddPage(PageSize.A6, 20, page => page.Content.Table(table =>
 ```
 
 ![A table on two pages](images/table-pages.png)
+
+## Wide tables
+
+A table with more columns than fit side by side can continue below itself. `SplitColumns(1)` starts every part with the
+first column again:
+
+<!-- snippet kind=program image=table-split-columns.png -->
+```csharp
+using BlitzPdf;
+
+string[] months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug"];
+
+var document = new PdfDocument();
+document.AddPage(PageSize.A6, 20, page => page.Content.Table(table =>
+{
+    table.Columns(["60", .. months.Select(_ => "45")]);
+    table.SplitColumns(repeatedColumns: 1);
+    table.HeaderCellStyle = cell => cell.Background("#1F4E79").Padding(4).TextStyle(s => s.WithColor(Color.White).Bold());
+    table.CellStyle = cell => cell.BorderBottom(0.5, Color.FromHex("#D0D7DE")).Padding(4);
+    table.Header(["Region", .. months]);
+    foreach (var region in new[] { "North", "South", "West" })
+        table.Row([region, .. months.Select((_, i) => $"{region.Length * 7 + i * 3}")]);
+}));
+```
+
+![A table whose months continue in a second part](images/table-split-columns.png)
+
+- The parts stand below each other, and on the next page when there is no room. The second argument is the space
+  between them.
+- Header and footer cells go with their columns. A cell that spans columns of two parts is drawn in both.
+- A relative column (`*`) moves to the next part when it would get less than 40 points for each unit of its weight.
