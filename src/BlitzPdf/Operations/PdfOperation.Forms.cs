@@ -94,6 +94,7 @@ public sealed partial class PdfOperation
     private readonly FormAppearances _appearances = new();
 
     /// <summary>The fields of the form (AcroForm), in the order of the file; empty for a document without a form.</summary>
+    /// <remarks>Experimental: details may still change until version 1.0.</remarks>
     public IReadOnlyList<PdfFormField> FormFields => Guarded(() =>
         FormTree.Read(_primary.Catalog, _pages).Select(f => f.Describe()).ToList());
 
@@ -113,6 +114,7 @@ public sealed partial class PdfOperation
     /// </code>
     /// Scripts of the form (calculated totals, number formats) do not run: fill in those fields too.
     /// </summary>
+    /// <remarks>Experimental: details may still change until version 1.0.</remarks>
     /// <exception cref="PdfOperationException">The form has no such field, or the field cannot have the value.</exception>
     public PdfOperation FillForm(IReadOnlyDictionary<string, string?> values, FormFillOptions? options = null)
     {
@@ -121,6 +123,7 @@ public sealed partial class PdfOperation
     }
 
     /// <summary>Fills in one form field; several values select several entries of a list. See <see cref="FillForm"/>.</summary>
+    /// <remarks>Experimental: details may still change until version 1.0.</remarks>
     /// <param name="name">The full name of the field.</param>
     /// <param name="values">The value; none, or null, empties the field.</param>
     /// <exception cref="PdfOperationException">The form has no such field, or the field cannot have the value.</exception>
@@ -171,6 +174,7 @@ public sealed partial class PdfOperation
     /// Turns the form into ordinary page content: the fields look as they do now and can no longer be changed. This also
     /// applies to signature fields, whose signature is lost.
     /// </summary>
+    /// <remarks>Experimental: details may still change until version 1.0.</remarks>
     public PdfOperation FlattenForm() => Guarded(() =>
     {
         // Viewers show the value of a field also when the file has no drawing of it.

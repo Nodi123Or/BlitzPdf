@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.1.0-beta
+
+**Experimental:** filling in forms and digital signatures. They work and are tested, but details may still change until
+version 1.0, also in a way that needs changes in your code.
 
 ### Changes in behaviour
 
@@ -83,7 +86,8 @@
 
 - `PdfOperation.FormFields`, `FillForm`, `SetField` and `FlattenForm`: read and fill in forms, and make them part of the page.
 - `PdfOperation.Sign`: digital signatures (PAdES) with RSA or ECDSA, a visible appearance, time stamps, and keys in other
-  places. Earlier signatures of the file stay valid when it is only signed.
+  places. Earlier signatures of the file stay valid when it is only signed. A certificate that has expired or is not valid
+  yet is refused, and so is a document whose signature forbids all later changes (DocMDP) or locks the field (FieldMDP).
 - `PdfOperation.Bookmarks`, `AddBookmark` and `RemoveBookmarks`; `XmpMetadata` reads the XMP packet.
 - `SectionLink` can lead to a page of a file that is merged later: `PdfOperation.AddSection(name, page)`.
 

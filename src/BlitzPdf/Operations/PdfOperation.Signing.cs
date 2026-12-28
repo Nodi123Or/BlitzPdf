@@ -37,7 +37,7 @@ public sealed class PdfSignatureOptions
     /// </summary>
     public Func<byte[], byte[]>? TimestampRequest { get; set; }
 
-    /// <summary>The time of signing; null = now.</summary>
+    /// <summary>The time of signing; null = now. The certificate must be valid at this time, and also now.</summary>
     public DateTimeOffset? SigningTime { get; set; }
 
     /// <summary>The name of the signer; null = the name in the certificate.</summary>
@@ -95,9 +95,11 @@ public sealed partial class PdfOperation
     ///     .Save("contract-signed.pdf");
     /// </code>
     /// A document that is only signed is extended and not written anew, so earlier signatures stay valid. Together with
-    /// other operations that is not possible: signing then fails if the document has a signature already.
+    /// other operations that is not possible: signing then fails if the document has a signature already. It also fails
+    /// (<see cref="PdfOperationException"/>, when the result is written) if an earlier signature forbids all later changes.
     /// </summary>
-    /// <exception cref="ArgumentException">There is no certificate, or it cannot sign.</exception>
+    /// <remarks>Experimental: details may still change until version 1.0.</remarks>
+    /// <exception cref="ArgumentException">There is no certificate, it cannot sign, or it has expired or is not valid yet.</exception>
     public PdfOperation Sign(PdfSignatureOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);

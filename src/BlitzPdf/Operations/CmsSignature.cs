@@ -1,4 +1,5 @@
 using System.Formats.Asn1;
+using System.Globalization;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
@@ -89,6 +90,16 @@ internal static class CmsSignature
             throw new ArgumentException($"The certificate has a key of the kind {certificate.PublicKey.Oid.FriendlyName ?? certificate.PublicKey.Oid.Value}; signatures need an RSA or ECDSA key.", nameof(options));
         if (!certificate.HasPrivateKey && options.SignData is null)
             throw new ArgumentException("The certificate has no private key. Load it with its key (for example from a .pfx file), or set SignData when the key is in another place.", nameof(options));
+
+        // Both times count: with only the given one, an expired certificate could still sign by dating the signature back.
+        var (from, until) = (certificate.NotBefore.ToUniversalTime(), certificate.NotAfter.ToUniversalTime());
+        foreach (var time in new[] { DateTimeOffset.UtcNow, options.SigningTime ?? DateTimeOffset.UtcNow })
+        {
+            var what = time.UtcDateTime > until ? "has expired" : time.UtcDateTime < from ? "is not valid yet" : null;
+            if (what is not null)
+                throw new ArgumentException(string.Create(CultureInfo.InvariantCulture,
+                    $"The certificate {what}: it is valid from {from:yyyy-MM-dd HH:mm} to {until:yyyy-MM-dd HH:mm} UTC, and the time of signing is {time.UtcDateTime:yyyy-MM-dd HH:mm} UTC. Viewers would show the signature as invalid."), nameof(options));
+        }
     }
 
     private static HashAlgorithmName Algorithm(X509Certificate2 certificate, PdfSignatureOptions options)

@@ -225,6 +225,9 @@ var document = letter;
 
 ## Forms
 
+> **Experimental.** Forms may still change until version 1.0. Try the result with your own files, and in the viewers that your
+> readers use, before you rely on it.
+
 `FormFields` lists the fields of a form (AcroForm), and `FillForm` fills them in:
 
 <!-- snippet kind=none -->
@@ -255,6 +258,9 @@ The values are drawn with a font of BlitzPdf, so every viewer and printer shows 
 fields; a form that has only XFA has no fields here. Scripts of a form are not run.
 
 ## Digital signatures
+
+> **Experimental.** Signatures may still change until version 1.0. Try the result with your own files, and in the viewers that your
+> readers use, before you rely on it.
 
 `Sign` adds a digital signature (PAdES). Viewers then show who signed the document, and that it was not changed:
 
@@ -289,6 +295,12 @@ PdfOperation.LoadFile("contract.pdf")
   Together with other steps this is not possible: that is a `PdfOperationException` when the file is signed already.
 - A signed PDF/A or PDF/UA document still conforms. The exception is a second *visible* signature in a PDF/UA document: it
   is not added to the structure for screen readers, because that change would make the first signature invalid.
+- **The certificate must be valid now, and at the `SigningTime`.** One that has expired or is not valid yet is an
+  `ArgumentException`.
+- **A document can forbid further signatures.** If an earlier signature allows no changes at all (DocMDP, level 1), or
+  locks the field (FieldMDP), `Sign` ends with a `PdfOperationException` when the result is written.
+- In a certified document that allows signatures (DocMDP, level 2 or 3), sign an empty field that is there already, with
+  `FieldName`, or sign without a `Place`. Some validators take a new *visible* field for a forbidden change.
 - Whether a viewer *trusts* the signature depends on the certificate. One that you made yourself is shown as unknown.
 - The signature has the PAdES level B-B, and B-T with a time stamp. Certificate revocation data (B-LT) is not added.
 - To find the place in your own document, use

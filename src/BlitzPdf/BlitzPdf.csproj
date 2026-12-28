@@ -20,7 +20,7 @@
   <!-- NuGet metadata -->
   <PropertyGroup>
     <PackageId>BlitzPdf</PackageId>
-    <Version>0.1.0-alpha</Version>
+    <Version>0.1.0-beta</Version>
     <Authors>BlitzPdf contributors</Authors>
     <Copyright>Copyright (c) 2026 BlitzPdf contributors</Copyright>
     <Title>BlitzPdf</Title>
@@ -35,7 +35,10 @@
     <SymbolPackageFormat>snupkg</SymbolPackageFormat>
     <EnablePackageValidation>true</EnablePackageValidation>
     <EmbedUntrackedSources>true</EmbedUntrackedSources>
-    <!-- After the repository is published: add RepositoryUrl, PackageProjectUrl and PublishRepositoryUrl (SourceLink is part of the SDK). -->
+    <PackageProjectUrl>https://github.com/Nodi123Or/BlitzPdf</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/Nodi123Or/BlitzPdf</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
   </PropertyGroup>
 
   <ItemGroup>

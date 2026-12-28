@@ -14,7 +14,7 @@ public class PdfSignatureTests
 
     private static readonly X509Certificate2 Rsa = Certificate(RSA.Create(2048), "Ana Kovač");
 
-    private static X509Certificate2 Certificate(AsymmetricAlgorithm key, string name, bool timestamps = false)
+    private static X509Certificate2 Certificate(AsymmetricAlgorithm key, string name, bool timestamps = false, DateTimeOffset? from = null, DateTimeOffset? until = null)
     {
         var subject = new X500DistinguishedName("CN=" + name);
         var request = key is RSA rsa
@@ -23,7 +23,9 @@ public class PdfSignatureTests
         request.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature, true));
         if (timestamps)
             request.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension([new Oid("1.3.6.1.5.5.7.3.8")], true));
-        return request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddYears(1));
+        // Valid at the fixed time of the signatures and today.
+        var now = DateTimeOffset.UtcNow;
+        return request.CreateSelfSigned(from ?? (Time < now ? Time : now).AddDays(-1), until ?? now.AddYears(1));
     }
 
     private static PdfSignatureOptions Options(X509Certificate2? certificate = null) => new() { Certificate = certificate ?? Rsa, SigningTime = Time };
@@ -408,6 +410,107 @@ public class PdfSignatureTests
         var md5 = Options();
         md5.HashAlgorithm = HashAlgorithmName.MD5;
         Assert.Contains("SHA-256", Assert.Throws<PdfOperationException>(() => PdfOperation.Load(Document()).Sign(md5).ToArray()).Message);
+    }
+
+    [Fact]
+    public void Certificate_that_has_expired_or_is_not_valid_yet_is_refused()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var expired = Certificate(RSA.Create(2048), "Old", from: now.AddYears(-2), until: now.AddDays(-1));
+        var early = Certificate(RSA.Create(2048), "New", from: now.AddDays(1));
+        var operation = PdfOperation.Load(Document());
+
+        Assert.Contains("has expired", Assert.Throws<ArgumentException>(() => operation.Sign(new() { Certificate = expired })).Message);
+        Assert.Contains("is not valid yet", Assert.Throws<ArgumentException>(() => operation.Sign(new() { Certificate = early })).Message);
+        // A date inside the validity does not help, and a valid certificate cannot sign for a time outside its own.
+        Assert.Contains("has expired", Assert.Throws<ArgumentException>(() => operation.Sign(new() { Certificate = expired, SigningTime = now.AddYears(-1) })).Message);
+        Assert.Contains("is not valid yet", Assert.Throws<ArgumentException>(() => operation.Sign(new() { Certificate = Rsa, SigningTime = Time.AddYears(-1) })).Message);
+        Assert.Contains("has expired", Assert.Throws<ArgumentException>(() => operation.Sign(new() { Certificate = Rsa, SigningTime = now.AddYears(2) })).Message);
+    }
+
+    [Fact]
+    public void Certificate_that_expires_between_the_call_and_writing_is_refused()
+    {
+        var options = Options();
+        var operation = PdfOperation.Load(Document()).Sign(options);
+        var now = DateTimeOffset.UtcNow;
+        options.Certificate = Certificate(RSA.Create(2048), "Old", from: now.AddYears(-2), until: now.AddDays(-1));
+        Assert.Contains("has expired", Assert.Throws<ArgumentException>(() => operation.ToArray()).Message);
+    }
+
+    /// <summary>A signed document whose signature has rules for later changes (the rules are read, not checked, by the library).</summary>
+    private static byte[] WithRules(string rules, string catalog = "", string field = "") => System.Text.Encoding.Latin1.GetBytes($"""
+        %PDF-1.7
+        1 0 obj<</Type/Catalog/Pages 2 0 R/AcroForm<</SigFlags 3/Fields[4 0 R 6 0 R]>>{catalog}>>endobj
+        2 0 obj<</Type/Pages/Count 1/Kids[3 0 R]>>endobj
+        3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]/Annots[4 0 R 6 0 R]>>endobj
+        4 0 obj<</Type/Annot/Subtype/Widget/FT/Sig/T(Author)/V 5 0 R/Rect[0 0 0 0]/P 3 0 R{field}>>endobj
+        5 0 obj<</Type/Sig/Filter/Adobe.PPKLite/SubFilter/adbe.pkcs7.detached/Contents<00>/ByteRange[0 1 2 3]{rules}>>endobj
+        6 0 obj<</Type/Annot/Subtype/Widget/FT/Sig/T(Customer)/Rect[0 0 0 0]/P 3 0 R>>endobj
+        """ + "\n");
+
+    private static byte[] Appendable(byte[] objects)
+    {
+        // A cross-reference table, so that the file can be extended.
+        var text = System.Text.Encoding.Latin1.GetString(objects).ReplaceLineEndings("\n");
+        var table = new System.Text.StringBuilder("xref\n0 7\n0000000000 65535 f \n");
+        for (var i = 1; i <= 6; i++)
+            table.Append($"{text.IndexOf($"\n{i} 0 obj", StringComparison.Ordinal) + 1:D10} 00000 n \n");
+        return System.Text.Encoding.Latin1.GetBytes($"{text}{table}trailer<</Size 7/Root 1 0 R>>\nstartxref\n{text.Length}\n%%EOF\n");
+    }
+
+    private static string DocMdp(string permission) =>
+        $"/Reference[<</Type/SigRef/TransformMethod/DocMDP/TransformParams<</Type/TransformParams{permission}/V/1.2>>>>]";
+
+    [Theory]
+    [InlineData("/P 1", "/Perms<</DocMDP 5 0 R>>", "")] // certified, no changes allowed
+    [InlineData("/P 1", "", "")] // an approval that locks the document
+    [InlineData("/P 2", "", "/Lock<</Type/SigFieldLock/Action/All/P 1>>")]
+    public void Document_that_forbids_changes_is_not_signed(string permission, string catalog, string field)
+    {
+        var file = Appendable(WithRules(DocMdp(permission), catalog, field));
+        foreach (var name in new[] { null, "Customer" })
+        {
+            var options = Options();
+            options.FieldName = name;
+            var error = Assert.Throws<PdfOperationException>(() => PdfOperation.Load(file).Sign(options).ToArray());
+            Assert.Contains("'Author' forbids all later changes (DocMDP, level 1)", error.Message);
+        }
+    }
+
+    [Theory]
+    [InlineData("/P 2")]
+    [InlineData("/P 3")]
+    [InlineData("")] // the default is 2
+    public void Certified_document_that_allows_signatures_is_signed(string permission)
+    {
+        var file = Appendable(WithRules(DocMdp(permission), "/Perms<</DocMDP 5 0 R>>"));
+        foreach (var name in new[] { null, "Customer" })
+        {
+            var options = Options();
+            options.FieldName = name;
+            var pdf = PdfOperation.Load(file).Sign(options).ToArray();
+            Assert.True(pdf.AsSpan().StartsWith(file));
+            var reader = new PdfReader(pdf, null);
+            Assert.Equal(2, FormTree.Read(reader.Catalog, reader.Pages).Count(f => f.Inherited("V") is PdfDict));
+        }
+    }
+
+    [Theory]
+    [InlineData("/Action/All", true)]
+    [InlineData("/Action/Include/Fields[(Customer)]", true)]
+    [InlineData("/Action/Include/Fields[(Other)]", false)]
+    [InlineData("/Action/Exclude/Fields[(Customer)]", false)]
+    public void Field_locked_by_an_earlier_signature_is_not_signed(string rule, bool locked)
+    {
+        var file = Appendable(WithRules($"/Reference[<</TransformMethod/FieldMDP/TransformParams<<{rule}/V/1.2>>>>]"));
+        var options = Options();
+        options.FieldName = "Customer";
+        var operation = PdfOperation.Load(file).Sign(options);
+        if (locked)
+            Assert.Contains("'Customer' cannot be signed", Assert.Throws<PdfOperationException>(() => operation.ToArray()).Message);
+        else
+            Assert.True(operation.ToArray().AsSpan().StartsWith(file));
     }
 
     [Fact]

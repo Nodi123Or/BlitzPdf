@@ -1180,7 +1180,7 @@ sealed class PdfOperation
     PdfOperation AddBookmark(string title, int page, int level = 0, double top = 0);  // Adds a bookmark at the end of the outline. A level above 0 puts it under the last entry of the level before; levels that are skipped do not count.
     PdfOperation RemoveBookmarks();  // Removes every bookmark, for example to write new ones with AddBookmark.
     PdfOperation AddSection(string name, int page, double top = 0);  // Gives a section name a place in the document. Links to a name that the files do not have themselves lead there: a new table of contents can link to the pages of a file that is merged behind it. The name is also a named destination of the file: offer.pdf#nameddest=terms opens it there in a browser.
-    PdfOperation Sign(PdfSignatureOptions options);  // Signs the document (PAdES, ISO 32000: viewers show that it was not changed, and by whom it was signed). The signature is made when the result is written, after all other operations, whatever the order of the calls. Several calls give several signatures. A document that is only signed is extended and not written anew, so earlier signatures stay valid. Together with other operations that is not possible: signing then fails if the document has a signature already.
+    PdfOperation Sign(PdfSignatureOptions options);  // Signs the document (PAdES, ISO 32000: viewers show that it was not changed, and by whom it was signed). The signature is made when the result is written, after all other operations, whatever the order of the calls. Several calls give several signatures. A document that is only signed is extended and not written anew, so earlier signatures stay valid. Together with other operations that is not possible: signing then fails if the document has a signature already. It also fails (PdfOperationException, when the result is written) if an earlier signature forbids all later changes.
     int PageCount { get; }  // The number of pages the result has at this point.
     bool IsEncrypted { get; }  // The loaded file is encrypted.
     IReadOnlyList<PdfFormField> FormFields { get; }  // The fields of the form (AcroForm), in the order of the file; empty for a document without a form.
@@ -1275,7 +1275,7 @@ sealed class PdfSignatureOptions
     HashAlgorithmName? HashAlgorithm { get; set; }  // SHA-256, SHA-384 or SHA-512; null = SHA-256, or the one that fits the curve of an ECDSA key.
     Uri? TimestampServer { get; set; }  // A time stamp server (RFC 3161), which confirms when the document was signed. It gets a hash of the signature, not the document. Null = the signature only has the time of this computer.
     Func<byte[], byte[]>? TimestampRequest { get; set; }  // Instead of TimestampServer, for a server with a login: sends the request (application/timestamp-query) and returns the answer (application/timestamp-reply).
-    DateTimeOffset? SigningTime { get; set; }  // The time of signing; null = now.
+    DateTimeOffset? SigningTime { get; set; }  // The time of signing; null = now. The certificate must be valid at this time, and also now.
     string? Name { get; set; }  // The name of the signer; null = the name in the certificate.
     string? Reason { get; set; }  // Why the document is signed.
     string? Location { get; set; }  // Where the document is signed.

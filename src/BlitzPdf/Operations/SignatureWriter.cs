@@ -15,6 +15,7 @@ internal static class SignatureWriter
 
     public static byte[] Append(byte[] file, string? password, PdfSignatureOptions options)
     {
+        CmsSignature.Check(options); // once more: the certificate may have expired since Sign was called
         // Room for the signature: the certificates, and what a time stamp brings with it. More if that is not enough.
         var room = 4096 + options.AdditionalCertificates.Prepend(options.Certificate!).Sum(c => c.RawData.Length)
             + (options.TimestampServer is null && options.TimestampRequest is null ? 0 : 12 * 1024);
@@ -68,6 +69,7 @@ internal static class SignatureWriter
         // Its field: an empty one of the form, or a new one.
         var fields = FormTree.Read(catalog, pages);
         var existing = options.FieldName is null ? null : fields.FirstOrDefault(f => f.Name == options.FieldName);
+        CheckPermissions(catalog, fields, existing);
         PdfDict widget;
         if (existing is not null)
         {
@@ -147,6 +149,54 @@ internal static class SignatureWriter
         update.Change(catalog.GetRaw("AcroForm") as PdfIndirect ?? reader.CatalogRef);
 
         return update.Write(signatureRef, room);
+    }
+
+    /// <summary>
+    /// A signature can forbid later changes, also further signatures (ISO 32000-1, 12.8.2.2 and 12.8.2.4). Signing anyway
+    /// would make that signature invalid.
+    /// </summary>
+    private static void CheckPermissions(PdfDict catalog, List<FormField> fields, FormField? target)
+    {
+        var signed = fields.Where(f => f.Kind == PdfFormFieldKind.Signature)
+            .Select(f => (f.Name, Value: f.Inherited("V") as PdfDict, Lock: f.Inherited("Lock") as PdfDict))
+            .Where(f => f.Value is not null).ToList();
+        if (catalog.GetDict("Perms")?.GetDict("DocMDP") is { } certification)
+            signed.Add(("", certification, null));
+
+        foreach (var (name, value, fieldLock) in signed)
+        {
+            var by = name.Length > 0 ? $"its signature '{name}'" : "its certification";
+            // 1 = no changes at all; 2 (the default) and 3 allow signatures.
+            var forbidden = fieldLock?.GetInt("P") == 1;
+            var references = value!.GetArr("Reference");
+            for (var i = 0; i < (references?.Count ?? 0); i++)
+            {
+                if (references![i] is not PdfDict reference || reference.GetDict("TransformParams") is not { } rule)
+                    continue;
+                switch (reference.GetName("TransformMethod"))
+                {
+                    case "DocMDP":
+                        forbidden |= rule.GetInt("P", 2) == 1;
+                        break;
+                    case "FieldMDP" when target is not null && Locks(rule, target.Name):
+                        throw new PdfOperationException($"The field '{target.Name}' cannot be signed: {by} locks it (FieldMDP), and signing it would make that signature invalid.");
+                }
+            }
+            if (forbidden)
+                throw new PdfOperationException($"The document cannot be signed: {by} forbids all later changes (DocMDP, level 1), and another signature would make it invalid.");
+        }
+
+        static bool Locks(PdfDict rule, string field)
+        {
+            var names = rule.GetArr("Fields");
+            var listed = false;
+            for (var i = 0; i < (names?.Count ?? 0); i++)
+            {
+                var name = PdfText.Decode((names![i] as PdfStr)?.Value);
+                listed |= field == name || field.StartsWith(name + ".", StringComparison.Ordinal); // a name stands for all fields below it
+            }
+            return rule.GetName("Action") switch { "All" => true, "Include" => listed, "Exclude" => !listed, _ => false };
+        }
     }
 
     /// <summary>In a tagged document the field is an element of the structure, as PDF/UA asks for.</summary>

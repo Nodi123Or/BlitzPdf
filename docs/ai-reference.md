@@ -386,6 +386,7 @@ PdfOperation.LoadFile("a.pdf")                               // PdfOperation.Loa
     .Encrypt(new EncryptionOptions { UserPassword = "secret" })
     .Save("result.pdf");                                     // or ToArray(), WriteTo(stream)
 
+// Experimental until 1.0: forms and signatures.
 PdfOperation.LoadFile("form.pdf")                            // FormFields lists the fields: Name, Kind, Value, Options, Page
     .FillForm(new Dictionary<string, string?> { ["name"] = "Ana", ["agree"] = "true" })   // or SetField(name, values)
     .FlattenForm()                                           // optional: the fields become part of the page
